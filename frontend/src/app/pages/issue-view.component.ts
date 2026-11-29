@@ -1,4 +1,4 @@
-import { Component, Input, OnChanges, OnInit, SimpleChanges, inject } from '@angular/core';
+import { Component, HostListener, Input, OnChanges, OnDestroy, OnInit, SimpleChanges, inject } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -103,7 +103,7 @@ import { IconComponent } from '../shared/icon.component';
         
         <!-- Left Main Column (Details, Description, Custom fields, Attachments, Notes) -->
         <div class="main-column">
-          
+
           <!-- Description & Details -->
           <div class="panel content-panel">
             <div class="section-block">
@@ -155,12 +155,22 @@ import { IconComponent } from '../shared/icon.component';
                 <div class="file-item">
                   <div class="file-info">
                     <app-icon name="paperclip" size="16" extraClass="file-icon" />
-                    <a href="#" (click)="download(f); $event.preventDefault()" class="file-name">{{ f.filename }}</a>
+                    <span class="file-name" [title]="f.filename">{{ f.filename }}</span>
                     <span class="file-meta">{{ f.filesize / 1024 | number:'1.0-1' }} KB · {{ f.dateAdded | date:'yyyy-MM-dd' }}</span>
                   </div>
-                  @if (f.canDelete) {
-                    <button class="small danger" (click)="deleteFile(f)">Delete</button>
-                  }
+                  <div class="file-actions">
+                    @if (isImageAttachment(f)) {
+                      <button class="small btn-view" (click)="viewImage(f)" title="View image preview">
+                        <app-icon name="eye" size="13" /> View
+                      </button>
+                    }
+                    <button class="small" (click)="download(f)" title="Download file">
+                      <app-icon name="download" size="13" /> Download
+                    </button>
+                    @if (f.canDelete) {
+                      <button class="small danger" (click)="deleteFile(f)" title="Delete attachment">Delete</button>
+                    }
+                  </div>
                 </div>
               } @empty {
                 <div class="empty-state">No files attached to this issue.</div>
@@ -315,7 +325,7 @@ import { IconComponent } from '../shared/icon.component';
 
         <!-- Right Sidebar Column (Attributes, Workflow Status, Assignee) -->
         <div class="sidebar-column">
-          
+
           <!-- Workflow / Status Changer Card -->
           @if (i.canChangeStatus) {
             <div class="panel workflow-card">
@@ -472,6 +482,75 @@ import { IconComponent } from '../shared/icon.component';
       </div>
 
     </div>
+
+    <!-- Image Preview Modal / Lightbox -->
+    @if (previewAttachment) {
+      <div class="image-viewer-backdrop" (click)="closeViewer()" role="dialog" aria-modal="true" aria-label="Image Preview">
+        <div class="image-viewer-container" (click)="$event.stopPropagation()">
+
+          <!-- Viewer Toolbar -->
+          <div class="viewer-toolbar">
+            <div class="toolbar-left">
+              <span class="viewer-filename" [title]="previewAttachment.filename">{{ previewAttachment.filename }}</span>
+              <span class="viewer-meta">{{ previewAttachment.filesize / 1024 | number:'1.0-1' }} KB</span>
+              @if (imageAttachments.length > 1) {
+                <span class="viewer-position">{{ previewIndex + 1 }} / {{ imageAttachments.length }}</span>
+              }
+            </div>
+
+            <div class="toolbar-actions">
+              @if (imageAttachments.length > 1) {
+                <button class="viewer-btn" (click)="navigateImage(-1)" [disabled]="previewIndex <= 0" title="Previous image (←)">←</button>
+                <button class="viewer-btn" (click)="navigateImage(1)" [disabled]="previewIndex >= imageAttachments.length - 1" title="Next image (→)">→</button>
+              }
+              <button class="viewer-btn" (click)="zoomOut()" [disabled]="previewZoom <= 0.5" title="Zoom out">
+                <app-icon name="zoom-out" size="16" />
+              </button>
+              <span class="zoom-indicator">{{ (previewZoom * 100) | number:'1.0-0' }}%</span>
+              <button class="viewer-btn" (click)="zoomIn()" [disabled]="previewZoom >= 3" title="Zoom in">
+                <app-icon name="zoom-in" size="16" />
+              </button>
+              <button class="viewer-btn" (click)="resetZoom()" title="Reset zoom">
+                1:1
+              </button>
+              <button class="viewer-btn" (click)="toggleFullscreen()" title="Toggle fullscreen">
+                <app-icon [name]="isFullscreen ? 'minimize' : 'maximize'" size="16" />
+              </button>
+              <button class="viewer-btn" (click)="openInNewTab()" title="Open image in new tab">
+                <app-icon name="external-link" size="16" />
+              </button>
+              <button class="viewer-btn" (click)="download(previewAttachment)" title="Download image">
+                <app-icon name="download" size="16" />
+              </button>
+              <button class="viewer-btn viewer-close-btn" (click)="closeViewer()" title="Close viewer (ESC)">
+                <app-icon name="x" size="18" />
+              </button>
+            </div>
+          </div>
+
+          <!-- Viewer Content Stage -->
+          <div class="viewer-content">
+            @if (previewLoading) {
+              <div class="viewer-loading">
+                <span class="spinner spinner-white"></span>
+                <span>Loading preview…</span>
+              </div>
+            } @else if (previewError) {
+              <div class="viewer-error">
+                <app-icon name="alert-circle" size="32" />
+                <span>{{ previewError }}</span>
+                <button class="small" (click)="download(previewAttachment)">Download file instead</button>
+              </div>
+            } @else if (previewUrl) {
+              <div class="viewer-img-wrapper" [style.transform]="'scale(' + previewZoom + ')'">
+                <img [src]="previewUrl" [alt]="previewAttachment.filename" class="viewer-image">
+              </div>
+            }
+          </div>
+
+        </div>
+      </div>
+    }
   }
   `,
   styles: [`
@@ -948,14 +1027,203 @@ import { IconComponent } from '../shared/icon.component';
       margin-top: 4px;
     }
 
+    .file-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-view {
+      background: var(--primary-light, #eff6ff);
+      color: var(--primary, #2563eb);
+      border-color: rgba(37, 99, 235, 0.25);
+    }
+    .btn-view:hover {
+      background: var(--primary, #2563eb);
+      color: #fff;
+    }
+
+    /* Image Viewer Modal / Overlay */
+    .image-viewer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.52);
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      backdrop-filter: blur(4px);
+    }
+
+    .image-viewer-container {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      max-width: 1400px;
+      max-height: 95vh;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md, 8px);
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6);
+      overflow: hidden;
+    }
+
+    .viewer-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      background: var(--bg-surface-alt);
+      border-bottom: 1px solid var(--border);
+      color: var(--text-main);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .viewer-filename {
+      font-weight: 600;
+      font-size: 14px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .viewer-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .viewer-position { color: var(--text-muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .viewer-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      border-radius: var(--radius-sm, 4px);
+      padding: 6px 10px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .viewer-btn:hover:not(:disabled) {
+      background: var(--bg-hover);
+      color: var(--text-main);
+    }
+
+    .viewer-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .viewer-close-btn {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+      padding: 6px 8px;
+    }
+    .viewer-close-btn:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.8);
+      color: #ffffff;
+    }
+
+    .zoom-indicator {
+      font-size: 12px;
+      color: var(--text-muted);
+      min-width: 42px;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .viewer-content {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+      padding: 16px;
+      position: relative;
+      background: var(--bg-surface-alt);
+    }
+
+    .viewer-loading, .viewer-error {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      color: var(--text-muted);
+      font-size: 14px;
+      text-align: center;
+    }
+
+    .viewer-error {
+      color: #f87171;
+    }
+
+    .spinner-white {
+      width: 24px;
+      height: 24px;
+      border: 3px solid var(--border);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    .viewer-img-wrapper {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.15s ease-out;
+      transform-origin: center center;
+    }
+
+    .viewer-image {
+      max-width: 100%;
+      max-height: 80vh;
+      object-fit: contain;
+      user-select: none;
+      border-radius: 2px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    }
+
     @media (max-width: 960px) {
       .issue-layout-grid {
         grid-template-columns: 1fr;
       }
+      .image-viewer-container {
+        max-height: 100vh;
+        height: 100%;
+        border-radius: 0;
+      }
+      .viewer-image {
+        max-height: 70vh;
+      }
     }
   `]
 })
-export class IssueViewComponent implements OnInit, OnChanges {
+export class IssueViewComponent implements OnInit, OnChanges, OnDestroy {
   @Input() id!: string;
   auth = inject(AuthService);
   private api = inject(ApiService);
@@ -985,7 +1253,45 @@ export class IssueViewComponent implements OnInit, OnChanges {
   copyFiles = false;
   linkOriginal = true;
 
+  // Image viewer state
+  previewAttachment: AttachmentView | null = null;
+  previewUrl: string | null = null;
+  previewLoading = false;
+  previewError = '';
+  previewZoom = 1;
+  isFullscreen = false;
+  imageAttachments: AttachmentView[] = [];
+  previewIndex = 0;
+  private previewRequestId = 0;
+
+  private static readonly PREVIEWABLE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp']);
+
   ngOnInit() { this.load(); }
+
+  ngOnDestroy() {
+    this.revokePreviewUrl();
+  }
+
+  @HostListener('window:keydown.escape')
+  onEscapeKey() {
+    if (this.previewAttachment) {
+      this.closeViewer();
+    }
+  }
+
+  @HostListener('window:keydown', ['$event'])
+  onViewerArrowKey(event: KeyboardEvent) {
+    if (!this.previewAttachment || this.imageAttachments.length < 2) return;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      this.navigateImage(event.key === 'ArrowLeft' ? -1 : 1);
+    }
+  }
+
+  @HostListener('document:fullscreenchange')
+  onFullscreenChange() {
+    this.isFullscreen = !!document.fullscreenElement;
+  }
 
   ngOnChanges(c: SimpleChanges) {
     if (c['id'] && !c['id'].firstChange) {
@@ -1133,6 +1439,113 @@ export class IssueViewComponent implements OnInit, OnChanges {
       },
       error: this.fail
     });
+  }
+
+  // ------------------------------------------------------------------ Image viewer
+
+  isImageAttachment(f: AttachmentView): boolean {
+    if (f.fileType && f.fileType.startsWith('image/')) {
+      // Exclude svg for security (as required)
+      if (f.fileType.includes('svg')) return false;
+      return true;
+    }
+    const ext = f.filename.split('.').pop()?.toLowerCase();
+    return !!ext && IssueViewComponent.PREVIEWABLE_EXTS.has(ext);
+  }
+
+  viewImage(f: AttachmentView) {
+    this.imageAttachments = this.files.filter(file => this.isImageAttachment(file));
+    this.previewIndex = this.imageAttachments.findIndex(file => file.id === f.id);
+    this.loadPreview(f);
+  }
+
+  navigateImage(direction: number) {
+    const next = this.previewIndex + direction;
+    if (next < 0 || next >= this.imageAttachments.length) return;
+    this.previewIndex = next;
+    this.loadPreview(this.imageAttachments[next]);
+  }
+
+  private loadPreview(f: AttachmentView) {
+    const requestId = ++this.previewRequestId;
+    this.previewAttachment = f;
+    this.previewLoading = true;
+    this.previewError = '';
+    this.previewZoom = 1;
+    this.revokePreviewUrl();
+
+    this.api.downloadAttachment(f.id).subscribe({
+      next: blob => {
+        if (requestId !== this.previewRequestId) return;
+        // Double check MIME or ext safety before creating URL
+        const ext = f.filename.split('.').pop()?.toLowerCase();
+        if ((blob.type && blob.type.includes('svg')) || ext === 'svg') {
+          this.previewLoading = false;
+          this.previewError = 'SVG preview is disabled for security. Please download the file.';
+          return;
+        }
+        this.previewUrl = URL.createObjectURL(blob);
+        this.previewLoading = false;
+      },
+      error: err => {
+        if (requestId !== this.previewRequestId) return;
+        this.previewLoading = false;
+        this.previewError = 'Could not load image preview. Please try downloading the file.';
+      }
+    });
+  }
+
+  closeViewer() {
+    this.previewRequestId++;
+    this.previewAttachment = null;
+    this.previewError = '';
+    this.previewLoading = false;
+    this.previewZoom = 1;
+    this.imageAttachments = [];
+    this.previewIndex = 0;
+    this.revokePreviewUrl();
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  private revokePreviewUrl() {
+    if (this.previewUrl) {
+      URL.revokeObjectURL(this.previewUrl);
+      this.previewUrl = null;
+    }
+  }
+
+  zoomIn() {
+    if (this.previewZoom < 3) {
+      this.previewZoom = Math.min(3, +(this.previewZoom + 0.25).toFixed(2));
+    }
+  }
+
+  zoomOut() {
+    if (this.previewZoom > 0.5) {
+      this.previewZoom = Math.max(0.5, +(this.previewZoom - 0.25).toFixed(2));
+    }
+  }
+
+  resetZoom() {
+    this.previewZoom = 1;
+  }
+
+  toggleFullscreen() {
+    const el = document.querySelector('.image-viewer-container');
+    if (!el) return;
+    if (!document.fullscreenElement) {
+      el.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  openInNewTab() {
+    if (this.previewUrl) {
+      window.open(this.previewUrl, '_blank');
+    }
   }
 
   deleteFile(f: AttachmentView) {

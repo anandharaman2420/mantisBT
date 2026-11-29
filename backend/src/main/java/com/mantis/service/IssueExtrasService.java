@@ -136,7 +136,8 @@ public class IssueExtrasService {
         int lvl = access.levelIn(me, i.getProject());
         List<AttachmentView> out = new ArrayList<>();
         for (AttachmentRepository.Meta m : attachments.findMeta(issueId)) {
-            boolean can = lvl >= Lookups.DEVELOPER || (lvl >= Lookups.REPORTER && m.getUserId() != null && m.getUserId().equals(me.getId()));
+            boolean own = m.getUserId() != null && m.getUserId().equals(me.getId());
+            boolean can = lvl >= Lookups.MANAGER || (lvl >= Lookups.REPORTER && own);
             out.add(new AttachmentView(m.getId(), m.getTitle(), m.getFilename(), m.getFilesize(), m.getFileType(),
                     m.getDateAdded(), can));
         }
@@ -145,9 +146,8 @@ public class IssueExtrasService {
 
     public AttachmentView addAttachment(User me, Long issueId, MultipartFile file) throws IOException {
         Issue i = issueService.getVisible(me, issueId);
-        int lvl = access.require(me, i.getProject(), Lookups.REPORTER);
-        if (i.getStatus() >= Lookups.RESOLVED && lvl < Lookups.MANAGER)
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Issue is read-only (resolved/closed)");
+        access.require(me, i.getProject(), i.getStatus() >= Lookups.RESOLVED
+                ? Lookups.DEVELOPER : Lookups.REPORTER);
         if (file.isEmpty()) throw bad("Empty file");
         if (file.getSize() > api.getAttachment().getMaxSizeBytes())
             throw bad("File exceeds the configured attachment limit");
@@ -177,7 +177,7 @@ public class IssueExtrasService {
         Issue i = issueService.getVisible(me, a.getIssue().getId());
         int lvl = access.levelIn(me, i.getProject());
         boolean own = a.getUser() != null && a.getUser().getId().equals(me.getId());
-        if (!(lvl >= Lookups.DEVELOPER || (lvl >= Lookups.REPORTER && own))) throw denied();
+        if (!(lvl >= Lookups.MANAGER || (lvl >= Lookups.REPORTER && own))) throw denied();
         attachments.delete(a);
         history.log(me, i, "", a.getFilename(), null, Lookups.H_FILE_DELETED);
     }

@@ -186,7 +186,7 @@ public class IssueService {
                 i.getFixedInVersion(), i.getTargetVersion(), i.getBuild(), i.getViewState(), i.isSticky(),
                 i.getDateSubmitted(), i.getLastUpdated(), tagNames, monitorRefs, monitoring,
                 canUpdate, lvl >= Lookups.DEVELOPER, lvl >= Lookups.DEVELOPER,
-                lvl >= Lookups.REPORTER && (!readonly || lvl >= Lookups.MANAGER), lvl >= Lookups.REPORTER,
+                lvl >= Lookups.REPORTER && (!readonly || lvl >= Lookups.DEVELOPER), lvl >= Lookups.REPORTER,
                 customFields.forIssue(i, lvl),
                 trackTime && lvl >= Lookups.DEVELOPER ? (int) notes.sumMinutes(i.getId()) : 0);
     }
