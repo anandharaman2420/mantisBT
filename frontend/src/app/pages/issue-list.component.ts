@@ -7,116 +7,563 @@ import { ApiService } from '../core/api.service';
 import { errMsg } from '../core/auth.interceptor';
 import { BulkBarComponent } from '../shared/bulk-bar.component';
 import { CategoryView, FilterCriteria, IssueQuery, IssueSummary, SavedFilterView, UserRef } from '../core/models';
+import { IconComponent } from '../shared/icon.component';
 
 @Component({
-  selector: 'app-issue-list', standalone: true, imports: [FormsModule, RouterLink, DatePipe, BulkBarComponent],
+  selector: 'app-issue-list',
+  standalone: true,
+  imports: [FormsModule, RouterLink, DatePipe, BulkBarComponent, IconComponent],
   template: `
-  <h1>View Issues <span class="muted">({{ total }})</span></h1>
-  <div class="panel">
-    <div class="row" style="align-items:center;margin-bottom:12px;justify-content:space-between;flex-wrap:wrap;gap:8px">
-      <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap">
-        <label style="margin:0;font-weight:600">Saved filters:</label>
-        <select [ngModel]="selectedFilterId" (ngModelChange)="onSelectSavedFilter($event)" style="min-width:180px">
-          <option [ngValue]="null">– Custom filter –</option>
-          @for (f of savedFilters; track f.id) {
-            <option [ngValue]="f.id">{{ f.name }}{{ f.isPublic ? ' (shared)' : '' }}{{ f.projectName ? ' [' + f.projectName + ']' : '' }}</option>
-          }
-        </select>
-        <button class="small" (click)="toggleSaveDialog()">{{ showSaveDialog ? 'Cancel' : 'Save filter…' }}</button>
-        @if (selectedFilter && canDeleteSelectedFilter()) {
-          <button class="small danger" (click)="deleteCurrentFilter()">Delete filter</button>
-        }
+  <div class="issue-list-page">
+    
+    <!-- Header with title & primary action -->
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">
+          All Issues
+          <span class="total-count-badge">{{ total }}</span>
+        </h1>
+        <p class="page-subtitle">Search, filter, export and bulk-update tickets across your projects.</p>
       </div>
-      <div class="row" style="gap:8px">
-        <button class="small" (click)="export('csv')" [disabled]="exporting">📥 Export CSV</button>
-        <button class="small" (click)="export('excel')" [disabled]="exporting">📊 Export Excel</button>
+      <div class="header-actions">
+        <a routerLink="/report" class="btn-create">
+          <app-icon name="plus-circle" size="16" />
+          <span>Report Issue</span>
+        </a>
       </div>
     </div>
 
-    @if (showSaveDialog) {
-      <div class="row" style="align-items:center;gap:10px;margin-bottom:12px;padding:8px 12px;background:#ebf8ff;border:1px solid #bee3f8;border-radius:4px;flex-wrap:wrap">
-        <div class="grow" style="min-width:180px"><label style="margin:0 0 2px 0;font-size:12px">Filter name</label><input [(ngModel)]="newFilterName" placeholder="e.g. High Priority Open"></div>
-        <label style="display:flex;gap:5px;align-items:center;font-weight:400;margin-top:16px"><input type="checkbox" [(ngModel)]="newFilterPublic"> Public (shared)</label>
-        <div style="margin-top:16px">
-          <button class="primary small" (click)="saveFilter()" [disabled]="!newFilterName.trim()">Save</button>
-          <button class="small" (click)="showSaveDialog = false">Cancel</button>
-        </div>
+    @if (error) {
+      <div class="err">
+        <app-icon name="alert-circle" size="16" />
+        <span>{{ error }}</span>
       </div>
     }
 
-    <div class="row">
-      <div class="grow" style="min-width:220px"><label>Search (summary, description, id)</label><input [(ngModel)]="q" (keyup.enter)="reload()" placeholder="Search…"></div>
-      <div class="msel"><label>Status</label>
-        <details #statusMenu><summary>{{ statusSummary() }}</summary>
-          <div class="menu">
-            @for (o of auth.options('status'); track o.value) {
-              <label class="opt"><input type="checkbox" [checked]="statuses.includes(o.value)" (change)="toggleStatus(o.value)"> <span class="chip s{{ o.value }}">{{ o.label }}</span></label>
+    <!-- Filter Control Card -->
+    <div class="panel filter-panel">
+      <!-- Top filter bar: Saved filters & Exports -->
+      <div class="filter-top-bar">
+        <div class="saved-filter-controls">
+          <app-icon name="filter" size="16" extraClass="filter-icon" />
+          <select [ngModel]="selectedFilterId" (ngModelChange)="onSelectSavedFilter($event)" class="filter-select">
+            <option [ngValue]="null">– Custom Filter –</option>
+            @for (f of savedFilters; track f.id) {
+              <option [ngValue]="f.id">{{ f.name }}{{ f.isPublic ? ' (shared)' : '' }}{{ f.projectName ? ' [' + f.projectName + ']' : '' }}</option>
             }
-            <a href="#" (click)="statuses = []; $event.preventDefault()">clear (any status)</a>
+          </select>
+          <button class="small" (click)="toggleSaveDialog()">
+            {{ showSaveDialog ? 'Cancel' : 'Save filter…' }}
+          </button>
+          @if (selectedFilter && canDeleteSelectedFilter()) {
+            <button class="small danger" (click)="deleteCurrentFilter()">Delete</button>
+          }
+        </div>
+
+        <div class="export-controls">
+          <button class="small" (click)="export('csv')" [disabled]="exporting">
+            <app-icon name="download" size="14" />
+            <span>CSV</span>
+          </button>
+          <button class="small" (click)="export('excel')" [disabled]="exporting">
+            <app-icon name="download" size="14" />
+            <span>Excel</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Save Filter Inline Dialog -->
+      @if (showSaveDialog) {
+        <div class="save-filter-inline">
+          <div class="grow">
+            <label>Filter name</label>
+            <input [(ngModel)]="newFilterName" placeholder="e.g. High Priority Open">
           </div>
-        </details></div>
-      <div><label>Priority</label><select [(ngModel)]="priority"><option [ngValue]="null">any</option>
-        @for (o of auth.options('priority'); track o.value) { <option [ngValue]="o.value">{{ o.label }}</option> }</select></div>
-      <div><label>Severity</label><select [(ngModel)]="severity"><option [ngValue]="null">any</option>
-        @for (o of auth.options('severity'); track o.value) { <option [ngValue]="o.value">{{ o.label }}</option> }</select></div>
-      <div><label>Tag</label><input [(ngModel)]="tag" (keyup.enter)="reload()" style="width:120px" placeholder="any"></div>
-      @if (reporters.length) {
-        <div><label>Reporter</label><select [(ngModel)]="reporterId"><option [ngValue]="null">anyone</option>
-          @for (u of reporters; track u.id) { <option [ngValue]="u.id">{{ u.username }}</option> }</select></div>
-      } @else if (reporterId) {
-        <div><label>Reporter</label><span class="tag">#{{ reporterId }} <a href="#" (click)="reporterId = null; $event.preventDefault()">×</a></span></div>
+          <label class="checkbox-label">
+            <input type="checkbox" [(ngModel)]="newFilterPublic">
+            <span>Public (shared with team)</span>
+          </label>
+          <div class="dialog-buttons">
+            <button class="primary small" (click)="saveFilter()" [disabled]="!newFilterName.trim()">Save</button>
+            <button class="small" (click)="showSaveDialog = false">Cancel</button>
+          </div>
+        </div>
       }
-      @if (auth.projectId()) {
-        <div><label>Category</label><select [(ngModel)]="categoryId"><option [ngValue]="null">any</option>
-          @for (c of categories; track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }</select></div>
-        <div><label>Assigned to</label><select [(ngModel)]="handlerId"><option [ngValue]="null">anyone</option><option [ngValue]="0">[none]</option>
-          @for (u of handlers; track u.id) { <option [ngValue]="u.id">{{ u.username }}</option> }</select></div>
-      }
-      <div><label>&nbsp;</label><label style="display:flex;gap:5px;align-items:center;font-weight:400"><input type="checkbox" [(ngModel)]="hideClosed"> hide closed</label></div>
-      <div><label>&nbsp;</label><button class="primary" (click)="reload()">Apply</button> <button (click)="reset()">Reset</button></div>
+
+      <!-- Detailed Filters Grid -->
+      <div class="filter-inputs-grid">
+        <div class="grow search-input-col">
+          <label>Search text or ID</label>
+          <div class="input-with-icon">
+            <app-icon name="search" size="15" extraClass="input-icon" />
+            <input [(ngModel)]="q" (keyup.enter)="reload()" placeholder="Summary, description, notes...">
+          </div>
+        </div>
+
+        <!-- Status Filter Dropdown -->
+        <div class="msel">
+          <label>Status</label>
+          <details #statusMenu>
+            <summary>{{ statusSummary() }}</summary>
+            <div class="menu">
+              @for (o of auth.options('status'); track o.value) {
+                <label class="opt">
+                  <input type="checkbox" [checked]="statuses.includes(o.value)" (change)="toggleStatus(o.value)">
+                  <span class="chip s{{ o.value }}">{{ o.label }}</span>
+                </label>
+              }
+              <div class="menu-footer">
+                <a href="#" (click)="statuses = []; $event.preventDefault()">Clear all</a>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <div>
+          <label>Priority</label>
+          <select [(ngModel)]="priority">
+            <option [ngValue]="null">Any</option>
+            @for (o of auth.options('priority'); track o.value) {
+              <option [ngValue]="o.value">{{ o.label }}</option>
+            }
+          </select>
+        </div>
+
+        <div>
+          <label>Severity</label>
+          <select [(ngModel)]="severity">
+            <option [ngValue]="null">Any</option>
+            @for (o of auth.options('severity'); track o.value) {
+              <option [ngValue]="o.value">{{ o.label }}</option>
+            }
+          </select>
+        </div>
+
+        <div>
+          <label>Tag</label>
+          <input [(ngModel)]="tag" (keyup.enter)="reload()" style="width:110px" placeholder="Any tag">
+        </div>
+
+        @if (reporters.length) {
+          <div>
+            <label>Reporter</label>
+            <select [(ngModel)]="reporterId">
+              <option [ngValue]="null">Anyone</option>
+              @for (u of reporters; track u.id) {
+                <option [ngValue]="u.id">{{ u.username }}</option>
+              }
+            </select>
+          </div>
+        } @else if (reporterId) {
+          <div>
+            <label>Reporter</label>
+            <span class="tag">#{{ reporterId }} <a href="#" (click)="reporterId = null; $event.preventDefault()">×</a></span>
+          </div>
+        }
+
+        @if (auth.projectId()) {
+          <div>
+            <label>Category</label>
+            <select [(ngModel)]="categoryId">
+              <option [ngValue]="null">Any</option>
+              @for (c of categories; track c.id) {
+                <option [ngValue]="c.id">{{ c.name }}</option>
+              }
+            </select>
+          </div>
+
+          <div>
+            <label>Assigned to</label>
+            <select [(ngModel)]="handlerId">
+              <option [ngValue]="null">Anyone</option>
+              <option [ngValue]="0">[Unassigned]</option>
+              @for (u of handlers; track u.id) {
+                <option [ngValue]="u.id">{{ u.username }}</option>
+              }
+            </select>
+          </div>
+        }
+
+        <div class="filter-actions-col">
+          <label class="checkbox-label hide-closed-label">
+            <input type="checkbox" [(ngModel)]="hideClosed">
+            <span>Hide closed</span>
+          </label>
+          <div class="btn-group">
+            <button class="primary" (click)="reload()">Apply</button>
+            <button (click)="reset()">Reset</button>
+          </div>
+        </div>
+      </div>
     </div>
+
+    <!-- Bulk Action Bar -->
+    @if (selectedIds.length) {
+      <app-bulk-bar [ids]="selectedIds" [projectId]="auth.projectId()" [categories]="categories" [handlers]="handlers"
+                    (done)="load()" (cleared)="selectedIds = []" />
+    }
+
+    <!-- Modern Data Table -->
+    <div class="panel table-panel">
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 38px" class="col-check">
+                <input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" title="Select all on this page">
+              </th>
+              <th class="sortable col-id" (click)="sort('id')">ID{{ arrow('id') }}</th>
+              @if (!auth.projectId()) { <th>Project</th> }
+              <th>Category</th>
+              <th class="sortable" (click)="sort('severity')">Severity{{ arrow('severity') }}</th>
+              <th class="sortable" (click)="sort('priority')">Priority{{ arrow('priority') }}</th>
+              <th class="sortable" (click)="sort('status')">Status{{ arrow('status') }}</th>
+              <th class="sortable col-updated" (click)="sort('lastUpdated')">Updated{{ arrow('lastUpdated') }}</th>
+              <th class="sortable col-summary" (click)="sort('summary')">Summary{{ arrow('summary') }}</th>
+              <th>Assigned</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (i of items; track i.id) {
+              <tr class="clickable" [routerLink]="['/issues', i.id]">
+                <td class="col-check" (click)="$event.stopPropagation()">
+                  <input type="checkbox" [checked]="isSel(i.id)" (change)="toggle(i.id)">
+                </td>
+                <td class="nowrap col-id">
+                  <span class="id-link">#{{ i.id.toString().padStart(6, '0') }}</span>
+                  @if (i.viewState === 50) { <span title="Private issue" class="private-badge">🔒</span> }
+                </td>
+                @if (!auth.projectId()) { <td class="col-proj">{{ i.projectName }}</td> }
+                <td class="col-cat">{{ i.category || '–' }}</td>
+                <td>{{ auth.label('severity', i.severity) }}</td>
+                <td>{{ auth.label('priority', i.priority) }}</td>
+                <td>
+                  <span class="chip s{{ i.status }}">{{ auth.label('status', i.status) }}</span>
+                  @if (i.status >= 80) {
+                    <span class="muted resolution-text">({{ auth.label('resolution', i.resolution) }})</span>
+                  }
+                </td>
+                <td class="nowrap col-updated">{{ i.lastUpdated | date:'yyyy-MM-dd' }}</td>
+                <td class="col-summary">
+                  <span class="summary-text" [title]="i.summary">{{ i.summary }}</span>
+                </td>
+                <td class="col-assignee">
+                  @if (i.handler?.username) {
+                    <div class="user-pill">
+                      <span class="user-mini-avatar">{{ i.handler!.username.slice(0, 1).toUpperCase() }}</span>
+                      <span>{{ i.handler!.username }}</span>
+                    </div>
+                  } @else {
+                    <span class="muted">–</span>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="10" class="empty-table-state">
+                  <app-icon name="bug" size="24" extraClass="empty-icon" />
+                  <p>No issues found matching your current filter criteria.</p>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Modern Pagination Controls -->
+      <div class="pagination-footer">
+        <span class="pagination-info">Showing page {{ page + 1 }} of {{ pages }} ({{ total }} total issues)</span>
+        <div class="pagination-buttons">
+          <button class="small" (click)="go(page - 1)" [disabled]="page === 0">‹ Previous</button>
+          <button class="small" (click)="go(page + 1)" [disabled]="page + 1 >= pages">Next ›</button>
+        </div>
+      </div>
+    </div>
+
   </div>
-  @if (error) { <div class="err">{{ error }}</div> }
-  @if (selectedIds.length) {
-    <app-bulk-bar [ids]="selectedIds" [projectId]="auth.projectId()" [categories]="categories" [handlers]="handlers"
-                  (done)="load()" (cleared)="selectedIds = []" />
-  }
-  <div class="panel" style="padding:0;overflow:auto">
-    <table>
-      <thead><tr>
-        <th style="width:28px"><input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" title="select all on this page"></th>
-        <th class="sortable" (click)="sort('id')">ID{{ arrow('id') }}</th>
-        @if (!auth.projectId()) { <th>Project</th> }
-        <th>Category</th>
-        <th class="sortable" (click)="sort('severity')">Severity{{ arrow('severity') }}</th>
-        <th class="sortable" (click)="sort('priority')">Priority{{ arrow('priority') }}</th>
-        <th class="sortable" (click)="sort('status')">Status{{ arrow('status') }}</th>
-        <th class="sortable" (click)="sort('lastUpdated')">Updated{{ arrow('lastUpdated') }}</th>
-        <th class="sortable" (click)="sort('summary')">Summary{{ arrow('summary') }}</th>
-        <th>Assigned</th>
-      </tr></thead>
-      <tbody>
-        @for (i of items; track i.id) {
-          <tr class="clickable" [routerLink]="['/issues', i.id]">
-            <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="isSel(i.id)" (change)="toggle(i.id)"></td>
-            <td class="nowrap"><a [routerLink]="['/issues', i.id]">{{ i.id.toString().padStart(7, '0') }}</a> @if (i.viewState === 50) { 🔒 }</td>
-            @if (!auth.projectId()) { <td>{{ i.projectName }}</td> }
-            <td>{{ i.category }}</td>
-            <td>{{ auth.label('severity', i.severity) }}</td>
-            <td>{{ auth.label('priority', i.priority) }}</td>
-            <td><span class="chip s{{ i.status }}">{{ auth.label('status', i.status) }}</span>@if (i.status >= 80) { <span class="muted"> ({{ auth.label('resolution', i.resolution) }})</span> }</td>
-            <td class="nowrap">{{ i.lastUpdated | date:'yyyy-MM-dd' }}</td>
-            <td>{{ i.summary }}</td>
-            <td>{{ i.handler?.username }}</td>
-          </tr>
-        } @empty { <tr><td colspan="10" class="muted">No issues match the filter.</td></tr> }
-      </tbody>
-    </table>
-  </div>
-  <div class="row" style="justify-content:space-between;align-items:center">
-    <span class="muted">Page {{ page + 1 }} of {{ pages }}</span>
-    <span><button (click)="go(page - 1)" [disabled]="page === 0">‹ Prev</button> <button (click)="go(page + 1)" [disabled]="page + 1 >= pages">Next ›</button></span>
-  </div>`
+  `,
+  styles: [`
+    .issue-list-page {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .page-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .page-title {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      margin: 0 0 4px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .total-count-badge {
+      font-size: 13px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: var(--radius-full);
+      background-color: var(--bg-surface-alt);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+
+    .page-subtitle {
+      color: var(--text-muted);
+      font-size: 13.5px;
+      margin: 0;
+    }
+
+    .btn-create {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--primary);
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: var(--radius-sm);
+      font-weight: 600;
+      font-size: 13.5px;
+      box-shadow: 0 1px 2px rgba(37, 99, 235, 0.2);
+    }
+    .btn-create:hover {
+      background: var(--primary-hover);
+      color: #fff;
+      text-decoration: none;
+    }
+
+    /* Filter Panel */
+    .filter-panel {
+      padding: 16px;
+      margin-bottom: 0;
+    }
+
+    .filter-top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding-bottom: 14px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .saved-filter-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .filter-icon {
+      color: var(--text-muted);
+    }
+
+    .filter-select {
+      width: auto;
+      min-width: 200px;
+      height: 32px;
+      font-size: 13px;
+    }
+
+    .export-controls {
+      display: flex;
+      gap: 8px;
+    }
+
+    .save-filter-inline {
+      display: flex;
+      align-items: flex-end;
+      gap: 12px;
+      margin-bottom: 14px;
+      padding: 12px 14px;
+      background: var(--info-bg);
+      border: 1px solid var(--info-border);
+      border-radius: var(--radius-sm);
+      flex-wrap: wrap;
+    }
+
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 400;
+      font-size: 13px;
+      color: var(--text-main);
+      cursor: pointer;
+      margin-bottom: 0;
+    }
+
+    .dialog-buttons {
+      display: flex;
+      gap: 6px;
+    }
+
+    .filter-inputs-grid {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: flex-end;
+    }
+
+    .search-input-col {
+      min-width: 220px;
+    }
+
+    .input-with-icon {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .input-icon {
+      position: absolute;
+      left: 10px;
+      color: var(--text-subtle);
+      pointer-events: none;
+    }
+
+    .input-with-icon input {
+      padding-left: 32px;
+    }
+
+    .menu-footer {
+      margin-top: 8px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border-subtle);
+      font-size: 12px;
+    }
+
+    .filter-actions-col {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-left: auto;
+    }
+
+    .hide-closed-label {
+      white-space: nowrap;
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 6px;
+    }
+
+    /* Table Panel */
+    .table-panel {
+      padding: 0;
+      margin-bottom: 0;
+      overflow: hidden;
+    }
+
+    .table-responsive {
+      overflow-x: auto;
+    }
+
+    .col-check {
+      text-align: center;
+      padding-left: 14px;
+      padding-right: 6px;
+    }
+
+    .col-id {
+      font-family: monospace;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .id-link {
+      color: var(--primary);
+    }
+
+    .private-badge {
+      font-size: 11px;
+      margin-left: 3px;
+    }
+
+    .col-summary {
+      max-width: 340px;
+    }
+
+    .summary-text {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 500;
+    }
+
+    .resolution-text {
+      font-size: 11px;
+      margin-left: 4px;
+    }
+
+    .user-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+    }
+
+    .user-mini-avatar {
+      width: 20px;
+      height: 20px;
+      border-radius: var(--radius-full);
+      background: var(--bg-surface-alt);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 600;
+    }
+
+    .empty-table-state {
+      text-align: center;
+      padding: 40px 16px;
+      color: var(--text-muted);
+    }
+    .empty-icon {
+      color: var(--text-subtle);
+      margin-bottom: 8px;
+    }
+    .empty-table-state p {
+      margin: 0;
+      font-size: 13.5px;
+    }
+
+    /* Pagination Footer */
+    .pagination-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 18px;
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border);
+    }
+
+    .pagination-info {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .pagination-buttons {
+      display: flex;
+      gap: 8px;
+    }
+  `]
 })
 export class IssueListComponent {
   auth = inject(AuthService);
@@ -124,12 +571,25 @@ export class IssueListComponent {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
 
-  items: IssueSummary[] = []; total = 0; page = 0; size = 25; error = '';
-  q = ''; statuses: number[] = []; tag = ''; reporterId: number | null = null; reporters: UserRef[] = [];
-  priority: number | null = null; severity: number | null = null;
-  categoryId: number | null = null; handlerId: number | null = null; hideClosed = true;
-  sortBy = 'lastUpdated'; dir = 'desc';
-  categories: CategoryView[] = []; handlers: UserRef[] = [];
+  items: IssueSummary[] = [];
+  total = 0;
+  page = 0;
+  size = 25;
+  error = '';
+  q = '';
+  statuses: number[] = [];
+  tag = '';
+  reporterId: number | null = null;
+  reporters: UserRef[] = [];
+  priority: number | null = null;
+  severity: number | null = null;
+  categoryId: number | null = null;
+  handlerId: number | null = null;
+  hideClosed = true;
+  sortBy = 'lastUpdated';
+  dir = 'desc';
+  categories: CategoryView[] = [];
+  handlers: UserRef[] = [];
 
   savedFilters: SavedFilterView[] = [];
   selectedFilterId: number | null = null;
@@ -137,7 +597,7 @@ export class IssueListComponent {
   newFilterName = '';
   newFilterPublic = false;
   exporting = false;
-  /** ids ticked in the first column (bulk actions) */
+
   selectedIds: number[] = [];
   isSel(id: number) { return this.selectedIds.includes(id); }
   toggle(id: number) { this.selectedIds = this.isSel(id) ? this.selectedIds.filter(x => x !== id) : [...this.selectedIds, id]; }
@@ -160,10 +620,11 @@ export class IssueListComponent {
     const qp = this.route.snapshot.queryParamMap;
     const st = qp.getAll('status').map(Number).filter(n => !isNaN(n));
     if (st.length) { this.statuses = st; this.hideClosed = false; }
-    if (qp.get('tag')) this.tag = qp.get('tag')!;                 // links from the issue page: /issues?tag=x
+    if (qp.get('tag')) this.tag = qp.get('tag')!;
     if (qp.get('reporterId')) this.reporterId = Number(qp.get('reporterId'));
-    this.api.userLookup().subscribe({ next: u => this.reporters = u, error: () => {} });   // developers only; others keep the id chip
-    // reload whenever the project selector changes
+    if (qp.get('q')) this.q = qp.get('q')!;
+    this.api.userLookup().subscribe({ next: u => this.reporters = u, error: () => {} });
+
     effect(() => {
       const pid = this.auth.projectId();
       untracked(() => {
@@ -270,30 +731,62 @@ export class IssueListComponent {
 
   load() {
     this.api.issues({ ...this.criteria(), page: this.page, size: this.size }).subscribe({
-      next: r => { this.items = r.items; this.total = r.total; this.error = ''; this.selectedIds = []; }, error: e => this.error = errMsg(e)
+      next: r => { this.items = r.items; this.total = r.total; this.error = ''; this.selectedIds = []; },
+      error: e => this.error = errMsg(e)
     });
   }
-  /** the single source for list, export and saved filters (all criteria, incl. several statuses, tag, reporter) */
+
   private criteria(): FilterCriteria {
     return {
-      projectId: this.auth.projectId(), status: [...this.statuses], handlerId: this.handlerId, reporterId: this.reporterId,
-      priority: this.priority, severity: this.severity, categoryId: this.categoryId, q: this.q,
-      tag: this.tag.trim() || undefined, hideClosed: this.hideClosed, sortBy: this.sortBy, dir: this.dir
+      projectId: this.auth.projectId(),
+      status: [...this.statuses],
+      handlerId: this.handlerId,
+      reporterId: this.reporterId,
+      priority: this.priority,
+      severity: this.severity,
+      categoryId: this.categoryId,
+      q: this.q,
+      tag: this.tag.trim() || undefined,
+      hideClosed: this.hideClosed,
+      sortBy: this.sortBy,
+      dir: this.dir
     };
   }
-  toggleStatus(v: number) { this.statuses = this.statuses.includes(v) ? this.statuses.filter(x => x !== v) : [...this.statuses, v]; }
-  statusSummary() {
-    if (!this.statuses.length) return 'any';
-    return this.statuses.length <= 2 ? this.statuses.map(s => this.auth.label('status', s)).join(', ') : `${this.statuses.length} selected`;
+
+  toggleStatus(v: number) {
+    this.statuses = this.statuses.includes(v) ? this.statuses.filter(x => x !== v) : [...this.statuses, v];
   }
+
+  statusSummary() {
+    if (!this.statuses.length) return 'Any status';
+    return this.statuses.length <= 2
+      ? this.statuses.map(s => this.auth.label('status', s)).join(', ')
+      : `${this.statuses.length} selected`;
+  }
+
   reload() { this.page = 0; this.load(); }
+
   reset() {
     this.selectedFilterId = null;
-    this.q = ''; this.statuses = []; this.tag = ''; this.priority = this.severity = this.categoryId = this.handlerId = this.reporterId = null;
+    this.q = ''; this.statuses = []; this.tag = '';
+    this.priority = this.severity = this.categoryId = this.handlerId = this.reporterId = null;
     this.hideClosed = true;
     this.reload();
   }
+
   go(p: number) { this.page = Math.max(0, p); this.load(); }
-  sort(f: string) { if (this.sortBy === f) this.dir = this.dir === 'asc' ? 'desc' : 'asc'; else { this.sortBy = f; this.dir = 'desc'; } this.reload(); }
-  arrow(f: string) { return this.sortBy === f ? (this.dir === 'asc' ? ' ▲' : ' ▼') : ''; }
+
+  sort(f: string) {
+    if (this.sortBy === f) {
+      this.dir = this.dir === 'asc' ? 'desc' : 'asc';
+    } else {
+      this.sortBy = f;
+      this.dir = 'desc';
+    }
+    this.reload();
+  }
+
+  arrow(f: string) {
+    return this.sortBy === f ? (this.dir === 'asc' ? ' ▲' : ' ▼') : '';
+  }
 }

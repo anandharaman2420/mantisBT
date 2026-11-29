@@ -16,6 +16,8 @@ cd backend  && mvn spring-boot:run   # API on :8080, creates all tables on first
 cd frontend && npm install && npm start   # UI on http://localhost:4200 (proxies /api to :8080)
 ```
 Login: `administrator` / `root` (same default as MantisBT – change it!). A "Sample Project" is seeded.
+Administrators see every project; every other user only sees the projects they are added to
+(*Manage Projects → Members*).
 Config via env vars: `DB_URL DB_USER DB_PASSWORD JWT_SECRET CORS_ORIGINS` (plus the `API_*` variables for the REST/SOAP layer).
 
 ## What was migrated (PHP → Java)
@@ -24,7 +26,7 @@ Config via env vars: `DB_URL DB_USER DB_PASSWORD JWT_SECRET CORS_ORIGINS` (plus 
 |---|---|
 | `admin/schema.php` (ADOdb, 34 tables) | JPA entities in `domain/` – Hibernate generates the DDL. Table/column names kept (`mantis_bug_table`, `handler_id`, `date_submitted` …) |
 | `core/constant_inc.php` enums (status 10…90, priority, severity, access levels) | `domain/Lookups.java` – **same integer values**, served to Angular at `/api/meta` |
-| `core/access_api.php` | `service/AccessService` – global level + per-project override, private projects |
+| `core/access_api.php` | `service/AccessService` – administrators everywhere, membership-based project access for everybody else |
 | `core/bug_api.php`, `bug_report.php`, `bug_update.php`, `bug_change_status_page.php` | `service/IssueService` – create / update / status workflow / delete, auto-assign, reopen → resolution "reopened", read-only resolved issues, private issues |
 | `core/bugnote_api.php` | `IssueExtrasService` notes (public/private) |
 | `core/file_api.php` | attachments stored in DB (`bytea`), 5 MB limit, served as download only |
@@ -99,11 +101,25 @@ A project can have a parent (*Manage Projects → Details*, administrator). The 
 
 * Selecting a project shows the issues of **its sub-projects too** (list, export, dashboard, saved filters).
 * With *inherit from parent* switched on (default) a sub-project also uses the parent's **categories, versions and
-  custom fields** (shown as "(inherited)", editable only in the parent) and the **access level** a user has in the parent
-  (so members of a private parent can see its sub-projects).
+  custom fields** (shown as "(inherited)", editable only in the parent) and the **membership/role** a user has in the
+  parent (so members of a parent project can see its sub-projects).
 * Cycles are rejected; a project with sub-projects cannot be deleted.
 * One parent per project (Mantis allowed several; the importer keeps the first and reports the others).
 * `tools/import_mantis.py` reads `project_hierarchy` and sets parent + inherit flag.
+
+### Project access and roles
+* **Administrators** see and manage every project.
+* Everybody else sees a project **only when they are a member of it** (*Manage Projects → Members*). The
+  public/private flag is kept for Mantis data compatibility, but it does not grant access on its own: adding a user
+  to one project can never expose the other projects of the installation.
+* An administrator can grant any project role (viewer, reporter, updater, developer, manager). A project **manager**
+  can add or change members up to their own role, but can never grant administrator and can never change/remove a
+  member whose role is higher than their own.
+* In practice: the administrator grants a lead/manager access to a project, that manager grants developers access
+  to the same project, and a developer only sees the projects he was added to.
+* **Upgrading an existing installation:** a user who could previously see a public project through their global
+  level now needs a membership row. Add the users under *Members* (the Mantis importer already imports
+  `mantis_project_user_list`).
 
 ## Phase 5: bulk project setup
 

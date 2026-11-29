@@ -120,7 +120,7 @@ Full endpoint list: ~60+ endpoints covering all MantisBT core functionality (iss
 
 ### Authorization
 - `AccessService` ports Mantis `access_api.php`
-- Per-project overrides, sub-project inheritance, private project invisibility
+- Membership-based project access (administrators see every project), sub-project inheritance, private issue invisibility
 - `access.canSee(User, Issue)` — private issues: reporter, handler, or DEVELOPER+
 - `access.require(User, Project, minLevel)` — 404 if not visible, 403 if level too low
 
