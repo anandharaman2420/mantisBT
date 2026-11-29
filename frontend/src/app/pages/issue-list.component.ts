@@ -8,6 +8,7 @@ import { errMsg } from '../core/auth.interceptor';
 import { BulkBarComponent } from '../shared/bulk-bar.component';
 import { CategoryView, FilterCriteria, IssueQuery, IssueSummary, SavedFilterView, UserRef } from '../core/models';
 import { IconComponent } from '../shared/icon.component';
+import { buildSavedFilterForm, canSubmitSavedFilter, restoreFilterCriteria } from './saved-filter.logic';
 
 @Component({
   selector: 'app-issue-list',
@@ -46,17 +47,18 @@ import { IconComponent } from '../shared/icon.component';
       <div class="filter-top-bar">
         <div class="saved-filter-controls">
           <app-icon name="filter" size="16" extraClass="filter-icon" />
-          <select [ngModel]="selectedFilterId" (ngModelChange)="onSelectSavedFilter($event)" class="filter-select">
+          <select [ngModel]="selectedFilterId" (ngModelChange)="onSelectSavedFilter($event)" class="filter-select" [disabled]="savedFiltersLoading || savedFilterBusy">
             <option [ngValue]="null">– Custom Filter –</option>
             @for (f of savedFilters; track f.id) {
-              <option [ngValue]="f.id">{{ f.name }}{{ f.isPublic ? ' (shared)' : '' }}{{ f.projectName ? ' [' + f.projectName + ']' : '' }}</option>
+              <option [ngValue]="f.id">{{ f.name }}{{ f.projectName ? ' [' + f.projectName + ']' : '' }}</option>
             }
           </select>
-          <button class="small" (click)="toggleSaveDialog()">
+          <button class="small" (click)="toggleSaveDialog()" [disabled]="savedFilterBusy">
             {{ showSaveDialog ? 'Cancel' : 'Save filter…' }}
           </button>
-          @if (selectedFilter && canDeleteSelectedFilter()) {
-            <button class="small danger" (click)="deleteCurrentFilter()">Delete</button>
+          @if (selectedFilter) {
+            <button class="small" (click)="updateCurrentFilter()" [disabled]="!canSaveFilter(selectedFilter.name)">Update</button>
+            <button class="small danger" (click)="deleteCurrentFilter()" [disabled]="savedFilterBusy">Delete</button>
           }
         </div>
 
@@ -72,20 +74,22 @@ import { IconComponent } from '../shared/icon.component';
         </div>
       </div>
 
+      <div class="saved-filter-feedback" aria-live="polite">
+        @if (savedFiltersLoading) { <span class="muted">Loading saved filters…</span> }
+        @else if (!savedFilters.length && !savedFilterError) { <span class="muted">No saved filters yet.</span> }
+        @if (savedFilterError) { <span class="saved-filter-error">{{ savedFilterError }}</span> }
+      </div>
+
       <!-- Save Filter Inline Dialog -->
       @if (showSaveDialog) {
         <div class="save-filter-inline">
           <div class="grow">
             <label>Filter name</label>
-            <input [(ngModel)]="newFilterName" placeholder="e.g. High Priority Open">
+            <input [(ngModel)]="newFilterName" maxlength="64" placeholder="e.g. High Priority Open" [disabled]="savedFilterBusy">
           </div>
-          <label class="checkbox-label">
-            <input type="checkbox" [(ngModel)]="newFilterPublic">
-            <span>Public (shared with team)</span>
-          </label>
           <div class="dialog-buttons">
-            <button class="primary small" (click)="saveFilter()" [disabled]="!newFilterName.trim()">Save</button>
-            <button class="small" (click)="showSaveDialog = false">Cancel</button>
+            <button class="primary small" (click)="saveFilter()" [disabled]="!canSaveFilter()">{{ savedFilterBusy ? 'Saving…' : 'Save' }}</button>
+            <button class="small" (click)="showSaveDialog = false" [disabled]="savedFilterBusy">Cancel</button>
           </div>
         </div>
       }
@@ -381,6 +385,18 @@ import { IconComponent } from '../shared/icon.component';
       gap: 8px;
     }
 
+    .saved-filter-feedback {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      margin: -5px 0 10px;
+    }
+
+    .saved-filter-error {
+      color: var(--danger, #b91c1c);
+    }
+
     .save-filter-inline {
       display: flex;
       align-items: flex-end;
@@ -592,10 +608,12 @@ export class IssueListComponent {
   handlers: UserRef[] = [];
 
   savedFilters: SavedFilterView[] = [];
+  savedFiltersLoading = false;
+  savedFilterBusy = false;
+  savedFilterError = '';
   selectedFilterId: number | null = null;
   showSaveDialog = false;
   newFilterName = '';
-  newFilterPublic = false;
   exporting = false;
 
   selectedIds: number[] = [];
@@ -610,11 +628,7 @@ export class IssueListComponent {
     return this.savedFilters.find(f => f.id === this.selectedFilterId);
   }
 
-  canDeleteSelectedFilter(): boolean {
-    const f = this.selectedFilter;
-    if (!f) return false;
-    return this.auth.isAdmin() || f.user.id === this.auth.user()?.id;
-  }
+  canSaveFilter(name = this.newFilterName): boolean { return canSubmitSavedFilter(name, this.savedFilterBusy); }
 
   constructor() {
     const qp = this.route.snapshot.queryParamMap;
@@ -640,9 +654,18 @@ export class IssueListComponent {
   }
 
   loadSavedFilters() {
+    this.savedFiltersLoading = true;
+    this.savedFilterError = '';
     this.api.savedFilters(this.auth.projectId()).subscribe({
-      next: fs => this.savedFilters = fs,
-      error: () => {}
+      next: fs => {
+        this.savedFilters = fs;
+        if (this.selectedFilterId && !fs.some(f => f.id === this.selectedFilterId)) this.selectedFilterId = null;
+        this.savedFiltersLoading = false;
+      },
+      error: e => {
+        this.savedFiltersLoading = false;
+        this.savedFilterError = errMsg(e);
+      }
     });
   }
 
@@ -651,7 +674,7 @@ export class IssueListComponent {
     if (!id) return;
     const f = this.savedFilters.find(x => x.id === id);
     if (!f || !f.criteria) return;
-    const c = f.criteria;
+    const c = restoreFilterCriteria(f.criteria);
     this.q = c.q ?? '';
     this.statuses = c.status ? [...c.status] : [];
     this.reporterId = c.reporterId ?? null;
@@ -675,34 +698,56 @@ export class IssueListComponent {
   }
 
   saveFilter() {
-    if (!this.newFilterName.trim()) return;
-    const criteria: FilterCriteria = this.criteria();
-    this.api.createFilter({
-      name: this.newFilterName.trim(),
-      projectId: this.auth.projectId(),
-      isPublic: this.newFilterPublic,
-      criteria
-    }).subscribe({
+    if (!this.canSaveFilter()) return;
+    this.savedFilterBusy = true;
+    this.savedFilterError = '';
+    this.api.createFilter(buildSavedFilterForm(this.newFilterName, this.auth.projectId(), this.criteria())).subscribe({
       next: saved => {
+        this.savedFilterBusy = false;
         this.showSaveDialog = false;
         this.newFilterName = '';
-        this.newFilterPublic = false;
         this.selectedFilterId = saved.id;
         this.loadSavedFilters();
       },
-      error: e => this.error = errMsg(e)
+      error: e => {
+        this.savedFilterBusy = false;
+        this.savedFilterError = errMsg(e);
+      }
+    });
+  }
+
+  updateCurrentFilter() {
+    const selected = this.selectedFilter;
+    if (!selected || !this.canSaveFilter(selected.name)) return;
+    this.savedFilterBusy = true;
+    this.savedFilterError = '';
+    this.api.updateFilter(selected.id, buildSavedFilterForm(selected.name, this.auth.projectId(), this.criteria())).subscribe({
+      next: () => {
+        this.savedFilterBusy = false;
+        this.loadSavedFilters();
+      },
+      error: e => {
+        this.savedFilterBusy = false;
+        this.savedFilterError = errMsg(e);
+      }
     });
   }
 
   deleteCurrentFilter() {
-    if (!this.selectedFilterId) return;
+    if (!this.selectedFilterId || this.savedFilterBusy) return;
     if (!confirm('Delete saved filter "' + (this.selectedFilter?.name || '') + '"?')) return;
+    this.savedFilterBusy = true;
+    this.savedFilterError = '';
     this.api.deleteFilter(this.selectedFilterId).subscribe({
       next: () => {
+        this.savedFilterBusy = false;
         this.selectedFilterId = null;
         this.loadSavedFilters();
       },
-      error: e => this.error = errMsg(e)
+      error: e => {
+        this.savedFilterBusy = false;
+        this.savedFilterError = errMsg(e);
+      }
     });
   }
 

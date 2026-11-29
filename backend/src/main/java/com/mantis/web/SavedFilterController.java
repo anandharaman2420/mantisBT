@@ -17,8 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 /** Saved filters / queries for issues (Mantis mantis_filters_table). */
 @RestController
@@ -41,14 +39,7 @@ public class SavedFilterController {
     @GetMapping
     public List<SavedFilterView> list(@RequestParam(required = false) Long projectId) {
         User me = current.get();
-        Map<Long, Integer> levels = access.levels(me);
-        Set<Long> pids = levels.keySet();
-
-        List<SavedFilter> list = pids.isEmpty()
-                ? filters.findByUserIdOrderByNameAsc(me.getId())
-                : filters.findVisible(me.getId(), pids);
-
-        return list.stream()
+        return filters.findByUserIdOrderByNameAsc(me.getId()).stream()
                 .filter(f -> projectId == null || f.getProject() == null || f.getProject().getId().equals(projectId))
                 .map(this::toView)
                 .toList();
@@ -57,25 +48,18 @@ public class SavedFilterController {
     @PostMapping
     public SavedFilterView create(@Valid @RequestBody SavedFilterForm form) {
         User me = current.get();
+        validateCriteria(form.criteria());
         Project p = null;
         if (form.projectId() != null) {
             p = access.projectOrThrow(form.projectId());
             access.require(me, p, Lookups.VIEWER);
         }
 
-        boolean isPublic = Boolean.TRUE.equals(form.isPublic());
-        if (isPublic && !access.isAdmin(me)) {
-            int lvl = p != null ? access.levelIn(me, p) : me.getAccessLevel();
-            if (lvl < Lookups.DEVELOPER) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Developer or higher required to create public filters");
-            }
-        }
-
         SavedFilter f = new SavedFilter();
         f.setUser(me);
         f.setProject(p);
         f.setName(form.name().trim());
-        f.setPublic(isPublic);
+        f.setPublic(false);
         f.setFilterString(toJson(form.criteria()));
 
         return toView(filters.save(f));
@@ -84,12 +68,9 @@ public class SavedFilterController {
     @PutMapping("/{id}")
     public SavedFilterView update(@PathVariable Long id, @Valid @RequestBody SavedFilterForm form) {
         User me = current.get();
-        SavedFilter f = filters.findById(id)
+        SavedFilter f = filters.findByIdAndUserId(id, me.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Filter not found"));
-
-        if (!f.getUser().getId().equals(me.getId()) && !access.isAdmin(me)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the author or an administrator can edit this filter");
-        }
+        validateCriteria(form.criteria());
 
         Project p = null;
         if (form.projectId() != null) {
@@ -97,20 +78,10 @@ public class SavedFilterController {
             access.require(me, p, Lookups.VIEWER);
         }
 
-        boolean isPublic = Boolean.TRUE.equals(form.isPublic());
-        if (isPublic && !f.isPublic() && !access.isAdmin(me)) {
-            int lvl = p != null ? access.levelIn(me, p) : me.getAccessLevel();
-            if (lvl < Lookups.DEVELOPER) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Developer or higher required to create public filters");
-            }
-        }
-
         f.setName(form.name().trim());
         f.setProject(p);
-        f.setPublic(isPublic);
-        if (form.criteria() != null) {
-            f.setFilterString(toJson(form.criteria()));
-        }
+        f.setPublic(false);
+        f.setFilterString(toJson(form.criteria()));
 
         return toView(f);
     }
@@ -118,12 +89,8 @@ public class SavedFilterController {
     @DeleteMapping("/{id}")
     public void delete(@PathVariable Long id) {
         User me = current.get();
-        SavedFilter f = filters.findById(id)
+        SavedFilter f = filters.findByIdAndUserId(id, me.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Filter not found"));
-
-        if (!f.getUser().getId().equals(me.getId()) && !access.isAdmin(me)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the author or an administrator can delete this filter");
-        }
 
         filters.delete(f);
     }
@@ -132,7 +99,31 @@ public class SavedFilterController {
         FilterCriteria crit = toCriteria(f.getFilterString());
         Long pid = f.getProject() != null ? f.getProject().getId() : null;
         String pname = f.getProject() != null ? f.getProject().getName() : null;
-        return new SavedFilterView(f.getId(), f.getName(), pid, pname, Mapper.ref(f.getUser()), f.isPublic(), crit);
+        return new SavedFilterView(f.getId(), f.getName(), pid, pname, Mapper.ref(f.getUser()), false, crit);
+    }
+
+    private void validateCriteria(FilterCriteria c) {
+        if (c == null) throw bad("Filter criteria are required");
+        if (c.projectId() != null && c.projectId() <= 0) throw bad("Invalid project in filter criteria");
+        if (c.handlerId() != null && c.handlerId() < 0) throw bad("Invalid assignee in filter criteria");
+        if (c.reporterId() != null && c.reporterId() <= 0) throw bad("Invalid reporter in filter criteria");
+        if (c.categoryId() != null && c.categoryId() <= 0) throw bad("Invalid category in filter criteria");
+        if (c.q() != null && c.q().length() > 500) throw bad("Search text is too long");
+        if (c.tag() != null && c.tag().length() > 100) throw bad("Tag is too long");
+        if (c.status() != null && c.status().stream().anyMatch(v -> !Lookups.STATUS.containsKey(v)))
+            throw bad("Invalid status in filter criteria");
+        if (c.priority() != null && !Lookups.PRIORITY.containsKey(c.priority()))
+            throw bad("Invalid priority in filter criteria");
+        if (c.severity() != null && !Lookups.SEVERITY.containsKey(c.severity()))
+            throw bad("Invalid severity in filter criteria");
+        if (c.sortBy() != null && !List.of("id", "lastUpdated", "dateSubmitted", "priority", "severity", "status", "summary").contains(c.sortBy()))
+            throw bad("Invalid sort field in filter criteria");
+        if (c.dir() != null && !c.dir().equalsIgnoreCase("asc") && !c.dir().equalsIgnoreCase("desc"))
+            throw bad("Invalid sort direction in filter criteria");
+    }
+
+    private ResponseStatusException bad(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 
     private String toJson(FilterCriteria c) {
@@ -140,7 +131,7 @@ public class SavedFilterController {
         try {
             return mapper.writeValueAsString(c);
         } catch (JsonProcessingException e) {
-            return "{}";
+            throw new IllegalStateException("Could not serialize saved filter criteria", e);
         }
     }
 

@@ -144,7 +144,7 @@ public final class Dtos {
                                  Boolean hideClosed, String tag, String sortBy, String dir) {}
     public record SavedFilterView(Long id, String name, Long projectId, String projectName,
                                   UserRef user, boolean isPublic, FilterCriteria criteria) {}
-    public record SavedFilterForm(@NotBlank @Size(max = 64) String name, Long projectId,
+    public record SavedFilterForm(@NotBlank @Size(max = 64) String name, @Positive Long projectId,
                                   Boolean isPublic, FilterCriteria criteria) {}
 
     // ---- API tokens (Mantis REST / SOAP clients)
