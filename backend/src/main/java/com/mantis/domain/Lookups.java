@@ -20,6 +20,9 @@ public final class Lookups {
     public static final int RES_OPEN = 10, RES_FIXED = 20, RES_REOPENED = 30;
     // view state
     public static final int VS_PUBLIC = 10, VS_PRIVATE = 50;
+    // agile issue types (stored in mantis_bug_table.issue_type; 10 = legacy bug)
+    public static final int TYPE_BUG = 10, TYPE_TASK = 20, TYPE_USER_STORY = 30, TYPE_EPIC = 40,
+            TYPE_SUBTASK = 50;
     // history types
     public static final int H_NORMAL = 0, H_NEW_BUG = 1, H_NOTE_ADDED = 2, H_NOTE_UPDATED = 3, H_FILE_ADDED = 9,
             H_FILE_DELETED = 10, H_MONITOR = 12, H_UNMONITOR = 13, H_REL_ADDED = 18, H_REL_DELETED = 19,
@@ -48,6 +51,8 @@ public final class Lookups {
     public static final Map<Integer, String> NOTE_TYPE = map(0, "note", 1, "reminder", 2, "time tracking");
     public static final Map<Integer, String> RELATIONSHIP = map(0, "duplicate of", 1, "related to",
             2, "parent of", 3, "child of", 4, "has duplicate");
+    public static final Map<Integer, String> ISSUE_TYPE = map(10, "bug", 20, "task", 30, "user story",
+            40, "epic", 50, "subtask");
 
     private static Map<Integer, String> map(Object... kv) {
         Map<Integer, String> m = new LinkedHashMap<>();

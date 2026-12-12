@@ -155,7 +155,8 @@ final class SoapMapper {
                 SoapXml.text(issue, "build"),
                 enumValue(issue, "view_state", Lookups.VIEW_STATE),
                 SoapXml.boolValue(issue, "sticky"),
-                tagNames(issue), null);
+                tagNames(issue), null,
+                null, null, null, null, null, null, null);
     }
 
     static Integer noteViewState(Element note) {

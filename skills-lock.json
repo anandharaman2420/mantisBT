@@ -1,0 +1,47 @@
+{
+  "version": 2,
+  "skills": {
+    "angular-developer": {
+      "source": "angular/skills",
+      "commit": "97c663a02b376a19eccc60f75909f20f15a2c9c1",
+      "sourceType": "github",
+      "skillPath": "angular-developer/SKILL.md",
+      "computedHash": "05d5488f770874f6f12e6d365611a6eae449f29481a52cd8a89929e448426c54"
+    },
+    "java-springboot": {
+      "source": "github/awesome-copilot",
+      "commit": "f10fdb8b2660ce85c98f220b2f1ca24653768a5c",
+      "sourceType": "github",
+      "skillPath": "skills/java-springboot/SKILL.md",
+      "computedHash": "7a3a5343773c126e788966041eca919180e3347f01b66d5dea8dd9923cafd897"
+    },
+    "java-springboot-testing": {
+      "source": "vekzz-dev/opencode-skills",
+      "commit": "fa1b07efe993afbd4ff729115f18565798947b03",
+      "sourceType": "github",
+      "skillPath": "skills/java-springboot-testing/SKILL.md",
+      "computedHash": "1b7ec50f3f9b4d1647c3ff7ffc2c139c5ce005fd87b336eb293e5792da1468ab"
+    },
+    "postgres-dba": {
+      "source": "gburd/postgres-agent-skills",
+      "commit": "855e80c3e6b0cd04599e2444ce3a1cdf38d511c0",
+      "sourceType": "github",
+      "skillPath": "postgres/dba/SKILL.md",
+      "computedHash": "2e37425cce4705f0996d968c328d44cd2d4bf88d2f3e9be929c9a98dba0c8a55"
+    },
+    "systematic-debugging": {
+      "source": "obra/superpowers",
+      "commit": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "sourceType": "github",
+      "skillPath": "skills/systematic-debugging/SKILL.md",
+      "computedHash": "79ff0583175346e39431b0dc713b223edd1bd7a7ea2b6c8b78b2fb9a3fed6782"
+    },
+    "test-driven-development": {
+      "source": "marcusrbrown/systematic",
+      "commit": "3248d6c1acb10e40a2a3d65f056842b566dde7f8",
+      "sourceType": "github",
+      "skillPath": "skills/test-driven-development/SKILL.md",
+      "computedHash": "0f06e836dbd9d264257761321620dec84dee1f71d7b3d83c63e69cdb81ed43a7"
+    }
+  }
+}

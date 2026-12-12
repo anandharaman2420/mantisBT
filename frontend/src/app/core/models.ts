@@ -10,7 +10,8 @@ export interface MemberView { userId: number; username: string; realname: string
 export interface TagView { id: number; name: string; description: string; }
 export interface IssueSummary { id: number; projectId: number; projectName: string; summary: string; status: number;
   resolution: number; priority: number; severity: number; reporter: UserRef; handler: UserRef | null;
-  category: string | null; dateSubmitted: string; lastUpdated: string; viewState: number; sticky: boolean; }
+  category: string | null; dateSubmitted: string; lastUpdated: string; viewState: number; sticky: boolean;
+  issueType: number; parentIssueId: number | null; epicId: number | null; storyPoints: number | null; }
 export interface IssueView {
   id: number; projectId: number; projectName: string; categoryId: number | null; category: string | null;
   summary: string; description: string; stepsToReproduce: string; additionalInformation: string;
@@ -20,6 +21,8 @@ export interface IssueView {
   build: string; viewState: number; sticky: boolean; dateSubmitted: string; lastUpdated: string;
   tags: string[]; monitors: UserRef[]; monitoring: boolean; canUpdate: boolean; canChangeStatus: boolean;
   canDelete: boolean; canAddNote: boolean; canAttach: boolean; customFields: IssueFieldValue[]; timeMinutes: number;
+  issueType: number; parentIssueId: number | null; epicId: number | null; storyPoints: number | null;
+  acceptanceCriteria: string | null; startDate: string | null; dueDate: string | null;
 }
 export type IssueForm = Partial<{
   projectId: number; categoryId: number | null; summary: string; description: string; stepsToReproduce: string;
@@ -28,7 +31,30 @@ export type IssueForm = Partial<{
   duplicateId: number; os: string; osBuild: string; platform: string; version: string; fixedInVersion: string;
   targetVersion: string; build: string; viewState: number; sticky: boolean; tags: string[];
   customFields: Record<number, string>;
+  issueType: number; parentIssueId: number | null; epicId: number | null; storyPoints: number | null;
+  acceptanceCriteria: string | null; startDate: string | null; dueDate: string | null;
 }>;
+// ---- agile hierarchy (phase 7)
+export type AgileKind = 'epics' | 'stories' | 'tasks' | 'subtasks';
+export interface AgileIssueBody {
+  projectId: number; categoryId?: number | null; summary: string; description: string;
+  parentIssueId?: number | null; epicId?: number | null; storyPoints?: number | null;
+  acceptanceCriteria?: string | null; priority?: number; severity?: number; handlerId?: number | null;
+  startDate?: string | null; dueDate?: string | null;
+}
+export interface ParentIssueView { id: number; issueType: number; typeLabel: string; summary: string;
+  status: number; statusLabel: string; }
+export interface HierarchyNode {
+  id: number; issueType: number; typeLabel: string; summary: string; status: number; statusLabel: string;
+  assignee: UserRef | null; storyPoints: number | null; parentIssueId: number | null; epicId: number | null;
+  children: HierarchyNode[];
+}
+export interface EpicHierarchy {
+  id: number; summary: string; issueType: number; typeLabel: string; status: number; statusLabel: string;
+  assignee: UserRef | null; storyPoints: number | null; acceptanceCriteria: string | null;
+  startDate: string | null; dueDate: string | null; children: HierarchyNode[];
+}
+
 export interface NoteView { id: number; reporter: UserRef; text: string; viewState: number; noteType: number; timeMinutes: number;
   dateSubmitted: string; lastModified: string; canEdit: boolean; }
 export interface AttachmentView { id: number; title: string; filename: string; filesize: number; fileType: string;
@@ -89,6 +115,7 @@ export interface IssueQuery {
   projectId?: number | null; status?: number[]; handlerId?: number | null; reporterId?: number | null;
   priority?: number | null; severity?: number | null; categoryId?: number | null; q?: string; tag?: string;
   hideClosed?: boolean; sortBy?: string; dir?: string; page?: number; size?: number; advanced?: string;
+  issueType?: number | null;
 }
 
 export const ACCESS = { VIEWER: 10, REPORTER: 25, UPDATER: 40, DEVELOPER: 55, MANAGER: 70, ADMINISTRATOR: 90 };

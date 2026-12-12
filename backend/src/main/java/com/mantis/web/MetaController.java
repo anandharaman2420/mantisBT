@@ -26,6 +26,7 @@ public class MetaController {
         m.put("viewState", Lookups.VIEW_STATE);
         m.put("noteType", Lookups.NOTE_TYPE);
         m.put("relationship", Lookups.RELATIONSHIP);
+        m.put("issueType", Lookups.ISSUE_TYPE);
         return m;
     }
 }

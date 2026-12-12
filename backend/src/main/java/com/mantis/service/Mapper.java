@@ -25,7 +25,9 @@ public final class Mapper {
         return new IssueSummary(i.getId(), i.getProject().getId(), i.getProject().getName(), i.getSummary(),
                 i.getStatus(), i.getResolution(), i.getPriority(), i.getSeverity(), ref(i.getReporter()),
                 ref(i.getHandler()), i.getCategory() == null ? null : i.getCategory().getName(),
-                i.getDateSubmitted(), i.getLastUpdated(), i.getViewState(), i.isSticky());
+                i.getDateSubmitted(), i.getLastUpdated(), i.getViewState(), i.isSticky(),
+                i.getIssueType(), i.getParentIssue() == null ? null : i.getParentIssue().getId(),
+                i.getEpicId(), i.getStoryPoints());
     }
 
     public static NewsView news(News n) {

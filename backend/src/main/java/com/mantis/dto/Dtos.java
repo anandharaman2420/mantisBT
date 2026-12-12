@@ -2,6 +2,7 @@ package com.mantis.dto;
 
 import jakarta.validation.constraints.*;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 /** All request / response shapes of the REST API. */
@@ -38,7 +39,8 @@ public final class Dtos {
     public record IssueSummary(Long id, Long projectId, String projectName, String summary, int status,
                                int resolution, int priority, int severity, UserRef reporter, UserRef handler,
                                String category, Instant dateSubmitted, Instant lastUpdated, int viewState,
-                               boolean sticky) {}
+                               boolean sticky, int issueType, Long parentIssueId, Long epicId,
+                               Integer storyPoints) {}
 
     public record RelationshipView(Long id, int type, String typeLabel, Long otherIssueId, String otherSummary,
                                    int otherStatus) {}
@@ -51,7 +53,9 @@ public final class Dtos {
                             String targetVersion, String build, int viewState, boolean sticky,
                             Instant dateSubmitted, Instant lastUpdated, List<String> tags, List<UserRef> monitors,
                             boolean monitoring, boolean canUpdate, boolean canChangeStatus, boolean canDelete,
-                            boolean canAddNote, boolean canAttach, List<IssueFieldValue> customFields, int timeMinutes) {}
+                            boolean canAddNote, boolean canAttach, List<IssueFieldValue> customFields, int timeMinutes,
+                            int issueType, Long parentIssueId, Long epicId, Integer storyPoints,
+                            String acceptanceCriteria, LocalDate startDate, LocalDate dueDate) {}
 
     /** Used for create (nulls -> defaults) and update (nulls -> unchanged). */
     public record IssueForm(Long projectId, Long categoryId, @Size(max = 128) String summary, String description,
@@ -60,10 +64,34 @@ public final class Dtos {
                             Integer projection, Integer eta, Long handlerId, Boolean clearHandler, Long duplicateId,
                             String os, String osBuild, String platform, String version, String fixedInVersion,
                             String targetVersion, String build, Integer viewState, Boolean sticky,
-                            List<String> tags, java.util.Map<Long, String> customFields) {}
+                            List<String> tags, java.util.Map<Long, String> customFields,
+                            Integer issueType, Long parentIssueId, Long epicId, Integer storyPoints,
+                            String acceptanceCriteria, LocalDate startDate, LocalDate dueDate) {}
 
     public record StatusChange(@NotNull Integer status, Integer resolution, Long handlerId, Long duplicateId,
                                String note) {}
+
+    // ---- agile issue hierarchy
+    /** Create an Epic / User Story / Task / Subtask. The endpoint fixes issueType. */
+    public record AgileIssueForm(@NotNull Long projectId, Long categoryId,
+                                 @Size(max = 128) String summary, String description,
+                                 Long parentIssueId, Long epicId, Integer storyPoints,
+                                 String acceptanceCriteria, Integer priority, Integer severity,
+                                 Long handlerId, LocalDate startDate, LocalDate dueDate) {}
+    /** issueType is required; parentIssueId / epicId: null = unchanged, 0 = clear. */
+    public record TypeParentForm(@NotNull Integer issueType, Long parentIssueId, Long epicId) {}
+    public record StoryPointsForm(Integer storyPoints) {}
+    public record AcceptanceCriteriaForm(String acceptanceCriteria) {}
+    public record ParentIssueView(Long id, int issueType, String typeLabel, String summary, int status,
+                                  String statusLabel) {}
+    /** A node of the Epic -> Story -> Task/Bug/Subtask tree. */
+    public record HierarchyNode(Long id, int issueType, String typeLabel, String summary, int status,
+                                String statusLabel, UserRef assignee, Integer storyPoints,
+                                Long parentIssueId, Long epicId, List<HierarchyNode> children) {}
+    public record EpicHierarchy(Long id, String summary, int issueType, String typeLabel, int status,
+                                String statusLabel, UserRef assignee, Integer storyPoints,
+                                String acceptanceCriteria, LocalDate startDate, LocalDate dueDate,
+                                List<HierarchyNode> children) {}
 
     public record NoteView(Long id, UserRef reporter, String text, int viewState, int noteType, int timeMinutes,
                            Instant dateSubmitted, Instant lastModified, boolean canEdit) {}

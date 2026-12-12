@@ -94,7 +94,11 @@ public final class RestMapper {
                 v.sticky(),
                 v.dateSubmitted() == null ? null : v.dateSubmitted().toString(),
                 v.lastUpdated() == null ? null : v.lastUpdated().toString(),
-                notes == null ? List.of() : notes, tags, fields);
+                notes == null ? List.of() : notes, tags, fields,
+                enumRef(Lookups.ISSUE_TYPE, v.issueType()), v.parentIssueId(), v.epicId(), v.storyPoints(),
+                v.acceptanceCriteria(),
+                v.startDate() == null ? null : v.startDate().toString(),
+                v.dueDate() == null ? null : v.dueDate().toString());
     }
 
     // ------------------------------------------------------------------ inputs -> internal forms
@@ -115,6 +119,10 @@ public final class RestMapper {
         return ref == null ? null : (ref.id() == null ? null : ref.id().longValue());
     }
 
+    private static java.time.LocalDate date(String value) {
+        return value == null || value.isBlank() ? null : java.time.LocalDate.parse(value.trim());
+    }
+
     public static IssueForm toForm(IssueInputDto in) {
         return new IssueForm(
                 id(in.project()), id(in.category()),
@@ -130,7 +138,10 @@ public final class RestMapper {
                 in.os(), in.osBuild(), in.platform(), in.version(), in.fixedInVersion(), in.targetVersion(),
                 in.build(),
                 enumId(in.viewState(), Lookups.VIEW_STATE),
-                in.sticky(), in.tags(), null);
+                in.sticky(), in.tags(), null,
+                enumId(in.issueType(), Lookups.ISSUE_TYPE),
+                in.parentIssueId(), in.epicId(), in.storyPoints(), in.acceptanceCriteria(),
+                date(in.startDate()), date(in.dueDate()));
     }
 
     public static NoteForm toNoteForm(NoteInputDto in) {
@@ -141,6 +152,7 @@ public final class RestMapper {
     /** form that only replaces the issue's tags (used to attach/detach a single tag). */
     public static IssueForm tagsForm(List<String> names) {
         return new IssueForm(null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, names, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, names, null,
+                null, null, null, null, null, null, null);
     }
 }

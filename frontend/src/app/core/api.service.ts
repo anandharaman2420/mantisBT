@@ -50,7 +50,7 @@ export class ApiService {
     set('projectId', q.projectId); set('handlerId', q.handlerId); set('reporterId', q.reporterId);
     set('priority', q.priority); set('severity', q.severity); set('categoryId', q.categoryId);
     set('q', q.q); set('tag', q.tag); set('hideClosed', q.hideClosed); set('sortBy', q.sortBy);
-    set('dir', q.dir); set('advanced', q.advanced);
+    set('dir', q.dir); set('advanced', q.advanced); set('issueType', q.issueType);
     if (q.page !== undefined) set('page', q.page);
     if (q.size !== undefined) set('size', q.size);
     (q.status ?? []).forEach(s => set('status', s));
@@ -143,6 +143,26 @@ export class ApiService {
   linkField(pid: number, fieldId: number) { return this.http.put<void>(`${this.base}/projects/${pid}/custom-field-links`, { fieldId }); }
   unlinkField(pid: number, fieldId: number) { return this.http.delete<void>(`${this.base}/projects/${pid}/custom-field-links/${fieldId}`); }
   reportFields(pid: number) { return this.http.get<M.IssueFieldValue[]>(`${this.base}/projects/${pid}/custom-fields`); }
+
+  // agile hierarchy (phase 7)
+  agileCreate(kind: M.AgileKind, body: M.AgileIssueBody) {
+    return this.http.post<M.IssueView>(`${this.base}/agile/${kind}`, body);
+  }
+  agileList(kind: M.AgileKind, projectId: number | null) {
+    return this.http.get<M.IssueSummary[]>(`${this.base}/agile/${kind}`, { params: projectId ? { projectId } : {} });
+  }
+  agileChildren(id: number) { return this.http.get<M.IssueSummary[]>(`${this.base}/agile/issues/${id}/children`); }
+  agileParent(id: number) { return this.http.get<M.ParentIssueView | null>(`${this.base}/agile/issues/${id}/parent`); }
+  epicHierarchy(id: number) { return this.http.get<M.EpicHierarchy>(`${this.base}/agile/epics/${id}/hierarchy`); }
+  updateHierarchy(id: number, body: { issueType: number; parentIssueId?: number | null; epicId?: number | null }) {
+    return this.http.put<M.IssueView>(`${this.base}/agile/issues/${id}/hierarchy`, body);
+  }
+  updateStoryPoints(id: number, storyPoints: number | null) {
+    return this.http.patch<M.IssueView>(`${this.base}/agile/issues/${id}/story-points`, { storyPoints });
+  }
+  updateAcceptanceCriteria(id: number, acceptanceCriteria: string | null) {
+    return this.http.patch<M.IssueView>(`${this.base}/agile/issues/${id}/acceptance-criteria`, { acceptanceCriteria });
+  }
 
   // tags / news
   tags() { return this.http.get<M.TagView[]>(`${this.base}/tags`); }

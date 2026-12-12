@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -23,7 +24,8 @@ import java.util.stream.Collectors;
 @Service
 @Transactional
 public class IssueService {
-    private static final Set<String> LONG_TEXT = Set.of("description", "steps_to_reproduce", "additional_information");
+    private static final Set<String> LONG_TEXT = Set.of("description", "steps_to_reproduce", "additional_information",
+            "acceptance_criteria");
 
     private final IssueRepository issues;
     private final CategoryRepository categories;
@@ -85,10 +87,17 @@ public class IssueService {
 
     public record Filter(Long projectId, List<Integer> status, Long handlerId, Long reporterId, Integer priority,
                          Integer severity, Long categoryId, String search, boolean hideClosed, String tag,
-                         List<AdvancedCondition> advanced) {
+                         List<AdvancedCondition> advanced, Integer issueType) {
+        public Filter(Long projectId, List<Integer> status, Long handlerId, Long reporterId, Integer priority,
+                      Integer severity, Long categoryId, String search, boolean hideClosed, String tag,
+                      List<AdvancedCondition> advanced) {
+            this(projectId, status, handlerId, reporterId, priority, severity, categoryId, search, hideClosed, tag,
+                    advanced, null);
+        }
         public Filter(Long projectId, List<Integer> status, Long handlerId, Long reporterId, Integer priority,
                       Integer severity, Long categoryId, String search, boolean hideClosed, String tag) {
-            this(projectId, status, handlerId, reporterId, priority, severity, categoryId, search, hideClosed, tag, List.of());
+            this(projectId, status, handlerId, reporterId, priority, severity, categoryId, search, hideClosed, tag,
+                    List.of(), null);
         }
     }
 
@@ -148,6 +157,7 @@ public class IssueService {
 
             if (f.status() != null && !f.status().isEmpty()) ps.add(root.get("status").in(f.status()));
             else if (f.hideClosed()) ps.add(cb.lessThan(root.<Integer>get("status"), Lookups.CLOSED));
+            if (f.issueType() != null) ps.add(cb.equal(root.get("issueType"), f.issueType()));
             if (f.handlerId() != null) {
                 ps.add(f.handlerId() == 0 ? cb.isNull(handlerJoin.get("id")) : cb.equal(handlerJoin.get("id"), f.handlerId()));
             }
@@ -193,6 +203,7 @@ public class IssueService {
         String value = c.value().trim();
         Path<?> path = switch (field) {
             case "status", "priority", "severity" -> root.get(field);
+            case "issue_type", "issuetype" -> root.get("issueType");
             case "assignee" -> root.join("handler", JoinType.LEFT).get("id");
             case "reporter" -> root.get("reporter").get("id");
             case "category" -> root.get("category").get("id");
@@ -251,7 +262,9 @@ public class IssueService {
                 canUpdate, lvl >= Lookups.DEVELOPER, lvl >= Lookups.DEVELOPER,
                 lvl >= Lookups.REPORTER && (!readonly || lvl >= Lookups.DEVELOPER), lvl >= Lookups.REPORTER,
                 customFields.forIssue(i, lvl),
-                trackTime && lvl >= Lookups.DEVELOPER ? (int) notes.sumMinutes(i.getId()) : 0);
+                trackTime && lvl >= Lookups.DEVELOPER ? (int) notes.sumMinutes(i.getId()) : 0,
+                i.getIssueType(), i.getParentIssue() == null ? null : i.getParentIssue().getId(),
+                i.getEpicId(), i.getStoryPoints(), i.getAcceptanceCriteria(), i.getStartDate(), i.getDueDate());
     }
 
     // ------------------------------------------------------------------ create (bug_report.php / bug_api bug_create)
@@ -282,6 +295,21 @@ public class IssueService {
         if (f.targetVersion() != null && lvl >= Lookups.DEVELOPER) i.setTargetVersion(f.targetVersion());
         if (f.build() != null) i.setBuild(f.build());
         if (f.sticky() != null && lvl >= Lookups.MANAGER) i.setSticky(f.sticky());
+
+        // agile hierarchy: legacy callers omit issueType and keep getting a plain Bug
+        int issueType = f.issueType() == null ? Lookups.TYPE_BUG
+                : valid(Lookups.ISSUE_TYPE, f.issueType(), "issueType");
+        i.setIssueType(issueType);
+        Long parentId = f.parentIssueId() == null || f.parentIssueId() <= 0 ? null : f.parentIssueId();
+        Long epicId = f.epicId() == null || f.epicId() <= 0 ? null : f.epicId();
+        HierarchyResolution hierarchy = validateHierarchy(me, null, p, issueType, parentId, epicId);
+        i.setParentIssue(hierarchy.parent());
+        i.setEpicId(hierarchy.epicId());
+        if (f.storyPoints() != null) i.setStoryPoints(validStoryPoints(f.storyPoints()));
+        if (f.acceptanceCriteria() != null) i.setAcceptanceCriteria(f.acceptanceCriteria());
+        if (f.startDate() != null) i.setStartDate(f.startDate());
+        if (f.dueDate() != null) i.setDueDate(f.dueDate());
+        validateDates(i.getStartDate(), i.getDueDate());
 
         if (f.categoryId() != null) i.setCategory(categoryOf(p, f.categoryId()));
 
@@ -321,6 +349,33 @@ public class IssueService {
         if (i.getStatus() >= Lookups.RESOLVED && lvl < Lookups.MANAGER)
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Issue is read-only (resolved/closed). Reopen it first.");
 
+        // agile hierarchy: validate the final type/parent/epic combination before changing anything
+        int finalType = f.issueType() == null ? i.getIssueType()
+                : valid(Lookups.ISSUE_TYPE, f.issueType(), "issueType");
+        Long currentParentId = i.getParentIssue() == null ? null : i.getParentIssue().getId();
+        Long finalParentId = f.parentIssueId() == null ? currentParentId
+                : (f.parentIssueId() <= 0 ? null : f.parentIssueId());
+        Long finalEpicId = f.epicId() == null ? i.getEpicId()
+                : (f.epicId() <= 0 ? null : f.epicId());
+        HierarchyResolution hierarchy = validateHierarchy(me, i, p, finalType, finalParentId, finalEpicId);
+        if (finalType != i.getIssueType()) {
+            validateChildrenForType(i, finalType);
+            history.log(me, i, "issue_type", i.getIssueType(), finalType);
+            i.setIssueType(finalType);
+        }
+        if (f.parentIssueId() != null) {
+            Long newParentId = hierarchy.parent() == null ? null : hierarchy.parent().getId();
+            if (!Objects.equals(currentParentId, newParentId)) {
+                history.log(me, i, "parent_issue_id", currentParentId, newParentId);
+                i.setParentIssue(hierarchy.parent());
+            }
+        }
+        if ((f.parentIssueId() != null || f.epicId() != null)
+                && !Objects.equals(i.getEpicId(), hierarchy.epicId())) {
+            history.log(me, i, "epic_id", i.getEpicId(), hierarchy.epicId());
+            i.setEpicId(hierarchy.epicId());
+        }
+
         // plain fields
         upd(me, i, "summary", i.getSummary(), f.summary() == null ? null : f.summary().trim(), i::setSummary);
         upd(me, i, "description", i.getDescription(), f.description(), i::setDescription);
@@ -337,6 +392,16 @@ public class IssueService {
         upd(me, i, "version", i.getVersion(), f.version(), i::setVersion);
         upd(me, i, "build", i.getBuild(), f.build(), i::setBuild);
         upd(me, i, "view_state", i.getViewState(), f.viewState() == null ? null : valid(Lookups.VIEW_STATE, f.viewState(), "viewState"), i::setViewState);
+        upd(me, i, "story_points", i.getStoryPoints(),
+                f.storyPoints() == null ? null : validStoryPoints(f.storyPoints()), i::setStoryPoints);
+        upd(me, i, "acceptance_criteria", i.getAcceptanceCriteria(), f.acceptanceCriteria(),
+                i::setAcceptanceCriteria);
+        if (f.startDate() != null || f.dueDate() != null) {
+            validateDates(f.startDate() == null ? i.getStartDate() : f.startDate(),
+                    f.dueDate() == null ? i.getDueDate() : f.dueDate());
+        }
+        upd(me, i, "start_date", i.getStartDate(), f.startDate(), i::setStartDate);
+        upd(me, i, "due_date", i.getDueDate(), f.dueDate(), i::setDueDate);
 
         // Version fields: null = unchanged, "" = clear (the column stores "" for "no version").
         // NOTE: upd() ignores null, so a cleared value must stay "" and must not be mapped to null.
@@ -584,6 +649,16 @@ public class IssueService {
     public void delete(User me, Long id) {
         Issue i = getVisible(me, id);
         access.require(me, i.getProject(), Lookups.DEVELOPER);           // delete_bug_threshold
+        // keep the hierarchy intact: children become top-level and direct epic links are cleared
+        for (Issue child : issues.findByParentIssueIdOrderByIdAsc(i.getId())) {
+            child.setParentIssue(null);
+            issues.save(child);
+        }
+        for (Issue linked : issues.findByEpicIdOrderByIdAsc(i.getId())) {
+            if (linked.getId().equals(i.getId())) continue;
+            linked.setEpicId(null);
+            issues.save(linked);
+        }
         relationships.deleteAllFor(i.getId());
         fieldValues.deleteByIssueId(i.getId());
         notes.deleteByIssueId(i.getId());
@@ -615,6 +690,99 @@ public class IssueService {
         return rows.stream().map(r -> new CountEntry(((Number) r[0]).intValue(),
                         Lookups.label(labels, ((Number) r[0]).intValue()), ((Number) r[1]).longValue()))
                 .sorted(Comparator.comparingInt(CountEntry::key)).toList();
+    }
+
+    // ------------------------------------------------------------------ agile hierarchy helpers
+    private record HierarchyResolution(Issue parent, Long epicId) {}
+
+    /** Validates the final (type, parent, epic) state and resolves the effective epic. */
+    private HierarchyResolution validateHierarchy(User me, Issue self, Project project, int type,
+                                                  Long parentId, Long epicId) {
+        if (!Lookups.ISSUE_TYPE.containsKey(type)) throw bad("Invalid issue type: " + type);
+
+        if (type == Lookups.TYPE_EPIC) {
+            if (parentId != null) throw bad("An epic cannot have a parent issue");
+            if (epicId != null) throw bad("An epic cannot belong to another epic");
+            return new HierarchyResolution(null, null);
+        }
+        if (type == Lookups.TYPE_SUBTASK && parentId == null)
+            throw bad("A subtask requires a parent issue");
+
+        Issue parent = null;
+        if (parentId != null) {
+            if (self != null && self.getId().equals(parentId))
+                throw bad("An issue cannot be its own parent");
+            parent = issues.findById(parentId).orElseThrow(() -> bad("Parent issue not found"));
+            if (!canSee(me, parent)) throw bad("Parent issue not found");
+            if (!parent.getProject().getId().equals(project.getId()))
+                throw bad("Parent issue must belong to the same project");
+            if (!allowedParentType(type, parent.getIssueType()))
+                throw bad("A " + typeLabel(type) + " cannot be a child of a " + typeLabel(parent.getIssueType()));
+            if (self != null && inParentChain(self.getId(), parent))
+                throw bad("Circular parent-child relationship is not allowed");
+
+            Long derivedEpic = parent.getIssueType() == Lookups.TYPE_EPIC ? parent.getId() : parent.getEpicId();
+            if (epicId != null && derivedEpic != null && !epicId.equals(derivedEpic))
+                throw bad("The selected epic does not match the parent issue's epic");
+            if (epicId == null) epicId = derivedEpic;
+        }
+
+        if (epicId != null) {
+            if (self != null && self.getId().equals(epicId))
+                throw bad("An issue cannot be its own epic");
+            Issue epic = issues.findById(epicId).orElseThrow(() -> bad("Epic not found"));
+            if (!canSee(me, epic)) throw bad("Epic not found");
+            if (epic.getIssueType() != Lookups.TYPE_EPIC)
+                throw bad("The selected issue is not an epic");
+            if (!epic.getProject().getId().equals(project.getId()))
+                throw bad("Epic must belong to the same project");
+        }
+        return new HierarchyResolution(parent, epicId);
+    }
+
+    private static boolean allowedParentType(int childType, int parentType) {
+        return switch (childType) {
+            case Lookups.TYPE_USER_STORY -> parentType == Lookups.TYPE_EPIC;
+            case Lookups.TYPE_TASK -> parentType == Lookups.TYPE_EPIC || parentType == Lookups.TYPE_USER_STORY;
+            case Lookups.TYPE_BUG -> parentType == Lookups.TYPE_EPIC || parentType == Lookups.TYPE_USER_STORY
+                    || parentType == Lookups.TYPE_TASK;
+            case Lookups.TYPE_SUBTASK -> parentType == Lookups.TYPE_USER_STORY || parentType == Lookups.TYPE_TASK
+                    || parentType == Lookups.TYPE_BUG;
+            default -> false;
+        };
+    }
+
+    /** Type changes must not orphan children whose type is no longer permitted under the new parent type. */
+    private void validateChildrenForType(Issue issue, int newType) {
+        for (Issue child : issues.findByParentIssueIdOrderByIdAsc(issue.getId())) {
+            if (!allowedParentType(child.getIssueType(), newType))
+                throw bad("Cannot change the issue type: child #" + child.getId() + " ("
+                        + typeLabel(child.getIssueType()) + ") is not allowed under a " + typeLabel(newType));
+        }
+    }
+
+    private static boolean inParentChain(Long ancestorId, Issue node) {
+        Set<Long> seen = new HashSet<>();
+        Issue current = node;
+        while (current != null && seen.add(current.getId())) {
+            if (current.getId().equals(ancestorId)) return true;
+            current = current.getParentIssue();
+        }
+        return false;
+    }
+
+    private static int validStoryPoints(int value) {
+        if (value < 0 || value > 1000) throw bad("storyPoints must be between 0 and 1000");
+        return value;
+    }
+
+    private static void validateDates(LocalDate start, LocalDate due) {
+        if (start != null && due != null && due.isBefore(start))
+            throw bad("dueDate cannot be before startDate");
+    }
+
+    public static String typeLabel(int type) {
+        return Lookups.label(Lookups.ISSUE_TYPE, type);
     }
 
     // ------------------------------------------------------------------ helpers

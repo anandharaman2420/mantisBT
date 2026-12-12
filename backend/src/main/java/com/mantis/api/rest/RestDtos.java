@@ -60,7 +60,9 @@ public final class RestDtos {
                            EnumRefDto reproducibility, EnumRefDto projection, EnumRefDto eta, EnumRefDto viewState,
                            String os, String osBuild, String platform, String version, String fixedInVersion,
                            String targetVersion, String build, Boolean sticky, String createdAt, String updatedAt,
-                           List<NoteDto> notes, List<TagDto> tags, List<CustomFieldDto> customFields) {}
+                           List<NoteDto> notes, List<TagDto> tags, List<CustomFieldDto> customFields,
+                           EnumRefDto issueType, Long parentIssueId, Long epicId, Integer storyPoints,
+                           String acceptanceCriteria, String startDate, String dueDate) {}
 
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record IssueListDto(List<IssueDto> issues, Long totalCount, Integer page, Integer pageSize) {}
@@ -73,7 +75,9 @@ public final class RestDtos {
                                 RefDto eta, String summary, String description, String stepsToReproduce,
                                 String additionalInformation, String os, String osBuild, String platform,
                                 String version, String fixedInVersion, String targetVersion, String build,
-                                RefDto viewState, Boolean sticky, List<String> tags) {}
+                                RefDto viewState, Boolean sticky, List<String> tags,
+                                RefDto issueType, Long parentIssueId, Long epicId, Integer storyPoints,
+                                String acceptanceCriteria, String startDate, String dueDate) {}
 
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record NoteInputDto(String text, RefDto viewState, RefDto noteType) {}

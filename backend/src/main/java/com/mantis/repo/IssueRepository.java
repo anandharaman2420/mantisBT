@@ -37,4 +37,16 @@ public interface IssueRepository extends JpaRepository<Issue, Long>, JpaSpecific
 
     long countByProjectId(Long projectId);
     long countByCategoryId(Long categoryId);
+
+    // ------------------------------------------------------------------ agile hierarchy
+
+    @EntityGraph(attributePaths = {"project", "reporter", "handler", "category"})
+    List<Issue> findByParentIssueIdOrderByIdAsc(Long parentIssueId);
+
+    @EntityGraph(attributePaths = {"project", "reporter", "handler", "category"})
+    List<Issue> findByEpicIdOrderByIdAsc(Long epicId);
+
+    long countByParentIssueId(Long parentIssueId);
+
+    boolean existsByParentIssueId(Long parentIssueId);
 }

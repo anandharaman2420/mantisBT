@@ -3,6 +3,7 @@ package com.mantis.domain;
 import jakarta.persistence.*;
 import lombok.*;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -14,7 +15,10 @@ import java.util.Set;
 @Entity @Table(name = "mantis_bug_table", indexes = {
         @Index(name = "idx_bug_status", columnList = "status"),
         @Index(name = "idx_bug_project", columnList = "project_id"),
-        @Index(name = "idx_bug_fixed_in_version", columnList = "fixed_in_version")})
+        @Index(name = "idx_bug_fixed_in_version", columnList = "fixed_in_version"),
+        @Index(name = "idx_bug_issue_type", columnList = "issue_type"),
+        @Index(name = "idx_bug_parent", columnList = "parent_issue_id"),
+        @Index(name = "idx_bug_epic", columnList = "epic_id")})
 @Getter @Setter @NoArgsConstructor
 public class Issue {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
@@ -45,6 +49,19 @@ public class Issue {
     @Column(nullable = false, columnDefinition = "text") private String description = "";
     @Column(name = "steps_to_reproduce", columnDefinition = "text") private String stepsToReproduce = "";
     @Column(name = "additional_information", columnDefinition = "text") private String additionalInformation = "";
+
+    // ------------------------------------------------------------------ agile hierarchy (phase 7)
+    /** Bug / Task / User Story / Epic / Subtask - legacy rows default to Bug. */
+    @Column(name = "issue_type", nullable = false, columnDefinition = "integer default 10")
+    private int issueType = Lookups.TYPE_BUG;
+    /** Self-referencing parent (Epic <- Story <- Task/Bug <- Subtask). */
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "parent_issue_id") private Issue parentIssue;
+    /** The Epic this issue belongs to (set directly for stories, derived for their children). */
+    @Column(name = "epic_id") private Long epicId;
+    @Column(name = "story_points") private Integer storyPoints;
+    @Column(name = "acceptance_criteria", columnDefinition = "text") private String acceptanceCriteria;
+    @Column(name = "start_date") private LocalDate startDate;
+    @Column(name = "due_date") private LocalDate dueDate;
 
     /** mantis_bug_tag_table */
     @ManyToMany

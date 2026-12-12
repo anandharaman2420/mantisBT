@@ -69,6 +69,7 @@ public class RestIssueController {
                              @RequestParam(name = "category_id", required = false) Long categoryId,
                              @RequestParam(required = false) String search,
                              @RequestParam(required = false) String tag,
+                             @RequestParam(name = "issue_type", required = false) Integer issueType,
                              @RequestParam(name = "hide_closed", defaultValue = "false") boolean hideClosed,
                              @RequestParam(name = "page", defaultValue = "1") int page,
                              @RequestParam(name = "page_size", defaultValue = "50") int pageSize,
@@ -81,7 +82,7 @@ public class RestIssueController {
                 .and(Sort.by(Sort.Direction.DESC, "id"));
         PageRequest pg = PageRequest.of(Math.max(page - 1, 0), size, sorting);
         IssueService.Filter filter = new IssueService.Filter(projectId, status, handlerId, reporterId, priority,
-                severity, categoryId, search, hideClosed, tag);
+                severity, categoryId, search, hideClosed, tag, java.util.List.of(), issueType);
         Page<IssueView> result = issues.searchViews(me, filter, pg);
         Map<String, TagDto> index = tagIndex();
         List<IssueDto> items = result.getContent().stream()

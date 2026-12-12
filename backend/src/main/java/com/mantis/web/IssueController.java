@@ -66,6 +66,7 @@ public class IssueController {
                                            @RequestParam(required = false) Long categoryId,
                                            @RequestParam(required = false) String q,
                                            @RequestParam(required = false) String tag,
+                                           @RequestParam(required = false) Integer issueType,
                                            @RequestParam(required = false) String advanced,
                                            @RequestParam(defaultValue = "true") boolean hideClosed,
                                            @RequestParam(defaultValue = "lastUpdated") String sortBy,
@@ -78,7 +79,7 @@ public class IssueController {
                 .and(Sort.by(Sort.Direction.DESC, "id"));
         PageRequest pg = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100), sort);
         Page<Issue> result = issues.search(me, new IssueService.Filter(projectId, status, handlerId, reporterId,
-                priority, severity, categoryId, q, hideClosed, tag, parseAdvanced(advanced)), pg);
+                priority, severity, categoryId, q, hideClosed, tag, parseAdvanced(advanced), issueType), pg);
         return new PageResult<>(result.getContent().stream().map(Mapper::summary).toList(),
                 result.getTotalElements(), result.getNumber(), result.getSize());
     }
