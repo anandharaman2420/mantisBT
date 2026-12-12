@@ -42,17 +42,20 @@ public class IssueService {
     private final boolean trackTime;
     private final CustomFieldService customFields;
     private final CustomFieldValueRepository fieldValues;
+    private final SprintIssueRepository sprintIssues;
 
     public IssueService(IssueRepository issues, CategoryRepository categories, UserRepository users, TagRepository tags,
                         NoteRepository notes, AttachmentRepository attachments, HistoryRepository historyRepo,
                         MonitorRepository monitors, RelationshipRepository relationships, AccessService access,
                         HistoryService history, NotificationService notifier,
                         CustomFieldService customFields, CustomFieldValueRepository fieldValues,
+                        SprintIssueRepository sprintIssues,
                         @org.springframework.beans.factory.annotation.Value("${app.time-tracking.enabled}") boolean trackTime) {
         this.issues = issues; this.categories = categories; this.users = users; this.tags = tags;
         this.notes = notes; this.attachments = attachments; this.historyRepo = historyRepo; this.monitors = monitors;
         this.relationships = relationships; this.access = access; this.history = history; this.notifier = notifier;
-        this.customFields = customFields; this.fieldValues = fieldValues; this.trackTime = trackTime;
+        this.customFields = customFields; this.fieldValues = fieldValues; this.sprintIssues = sprintIssues;
+        this.trackTime = trackTime;
     }
 
     // ------------------------------------------------------------------ errors
@@ -568,6 +571,11 @@ public class IssueService {
                 }
             }
             customFields.afterMove(i, to);
+            sprintIssues.findOpenMembershipByIssueId(i.getId(), SprintStatus.COMPLETED).ifPresent(si -> {
+                history.log(me, i, "sprint", si.getSprint().getName(), null);
+                sprintIssues.delete(si);
+            });
+            i.setBacklogRank(null);
             i.setLastUpdated(Instant.now());
             issues.save(i);
             notifier.issueUpdated(me, i, history.changes(), null);
@@ -660,6 +668,7 @@ public class IssueService {
             issues.save(linked);
         }
         relationships.deleteAllFor(i.getId());
+        sprintIssues.deleteByIssueId(i.getId());
         fieldValues.deleteByIssueId(i.getId());
         notes.deleteByIssueId(i.getId());
         attachments.deleteByIssueId(i.getId());

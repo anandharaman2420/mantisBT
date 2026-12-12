@@ -28,3 +28,9 @@ export const agileGuard: CanActivateFn = () => {
   const features = inject(FeatureService);
   return features.isAgile() ? true : inject(Router).createUrlTree(['/']);
 };
+
+/** Scrum Backlog and Sprint pages need SCRUM_BACKLOG entitlement and a Scrum project. */
+export const scrumGuard: CanActivateFn = () => {
+  const features = inject(FeatureService);
+  return features.isScrum() ? true : inject(Router).createUrlTree(['/']);
+};

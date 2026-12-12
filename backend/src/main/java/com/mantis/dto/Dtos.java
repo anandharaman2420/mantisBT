@@ -182,4 +182,33 @@ public final class Dtos {
     public record ApiTokenView(Long id, String name, Instant dateCreated, Instant dateLastUsed, boolean enabled) {}
     public record ApiTokenCreated(String token, ApiTokenView details) {}
     public record ApiTokenForm(@Size(max = 100) String name) {}
+
+    // ---- Phase 8: Product Backlog & Sprint Management
+    public record SprintSummaryRef(Long id, String name, String status) {}
+    public record BacklogItemView(Long id, Long projectId, String projectName, String summary,
+                                  int issueType, String typeLabel, int status, String statusLabel,
+                                  int priority, String priorityLabel, UserRef handler, Integer storyPoints,
+                                  Long parentIssueId, String parentSummary, Long epicId, String epicSummary,
+                                  Integer backlogRank, Instant dateSubmitted, Instant lastUpdated,
+                                  SprintSummaryRef sprint) {}
+    public record BacklogReorderForm(@NotEmpty @Size(max = 2000) List<Long> issueIds) {}
+    public record SprintForm(@NotBlank @Size(max = 128) String name, String goal,
+                             LocalDate startDate, LocalDate endDate) {}
+    public record SprintCompleteForm(String unfinishedAction, Long targetSprintId) {}
+    public record SprintIssuesForm(List<Long> issueIds, Long issueId) {}
+    public record SprintSummaryView(Long id, Long projectId, String projectName, String name, String goal,
+                                    LocalDate startDate, LocalDate endDate, String status,
+                                    int itemCount, int totalStoryPoints, int completedItemCount,
+                                    int completedStoryPoints, UserRef createdBy, Instant createdAt,
+                                    Instant updatedAt, Instant startedAt, Instant completedAt) {}
+    public record SprintGroupCount(String key, String label, int count, int storyPoints) {}
+    public record SprintAssigneeGroup(Long userId, String name, int totalCount, int completedCount,
+                                      int totalStoryPoints, int completedStoryPoints) {}
+    public record SprintHistoryView(Long id, UserRef user, String eventType, String details, Instant createdAt) {}
+    public record SprintDashboardView(SprintSummaryView sprint, int totalItems, int totalStoryPoints,
+                                      int completedItems, int completedStoryPoints, int remainingItems,
+                                      int remainingStoryPoints, int unassignedItems,
+                                      List<SprintGroupCount> byType, List<SprintGroupCount> byStatus,
+                                      List<SprintAssigneeGroup> byAssignee, List<BacklogItemView> items,
+                                      List<SprintHistoryView> history) {}
 }

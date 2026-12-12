@@ -33,15 +33,20 @@ public class ProjectController {
     private final CustomFieldProjectRepository fieldLinks;
     private final SavedFilterRepository savedFilters;
     private final EntitlementService entitlements;
+    private final SprintRepository sprints;
+    private final SprintIssueRepository sprintIssues;
+    private final SprintHistoryRepository sprintHistory;
 
     public ProjectController(ProjectRepository projects, CategoryRepository categories, VersionRepository versions,
                              ProjectUserRepository members, UserRepository users, IssueRepository issues,
                              NewsRepository news, CurrentUser current, AccessService access,
                              CustomFieldProjectRepository fieldLinks, SavedFilterRepository savedFilters,
-                             EntitlementService entitlements) {
+                             EntitlementService entitlements, SprintRepository sprints,
+                             SprintIssueRepository sprintIssues, SprintHistoryRepository sprintHistory) {
         this.projects = projects; this.categories = categories; this.versions = versions; this.members = members;
         this.users = users; this.issues = issues; this.news = news; this.current = current; this.access = access;
         this.fieldLinks = fieldLinks; this.savedFilters = savedFilters; this.entitlements = entitlements;
+        this.sprints = sprints; this.sprintIssues = sprintIssues; this.sprintHistory = sprintHistory;
     }
 
     private ResponseStatusException bad(String m) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, m); }
@@ -98,6 +103,9 @@ public class ProjectController {
         if (issues.countByProjectId(id) > 0) throw bad("Project still has issues. Disable it instead of deleting.");
         if (projects.existsByParentId(id)) throw bad("Project still has sub-projects. Delete or move them first.");
         news.findAll().stream().filter(n -> n.getProject() != null && n.getProject().getId().equals(id)).forEach(news::delete);
+        sprintIssues.deleteByProjectId(id);
+        sprintHistory.deleteByProjectId(id);
+        sprints.deleteByProjectId(id);
         savedFilters.deleteByProjectId(id);
         members.deleteByProjectId(id);
         fieldLinks.deleteByProjectId(id);

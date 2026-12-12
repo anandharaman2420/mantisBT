@@ -164,6 +164,46 @@ export class ApiService {
     return this.http.patch<M.IssueView>(`${this.base}/agile/issues/${id}/acceptance-criteria`, { acceptanceCriteria });
   }
 
+  // product backlog & sprint management (phase 8)
+  backlog(projectId: number, query: Record<string, string | number | boolean | null | undefined> = {}) {
+    const params: Record<string, string> = {};
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== null && v !== undefined && v !== '') params[k] = String(v);
+    }
+    return this.http.get<M.BacklogItemView[]>(`${this.base}/projects/${projectId}/backlog`, { params });
+  }
+  reorderBacklog(projectId: number, issueIds: number[]) {
+    return this.http.put<M.BacklogItemView[]>(`${this.base}/projects/${projectId}/backlog/reorder`, { issueIds });
+  }
+  sprints(projectId: number, status?: M.SprintStatus) {
+    return this.http.get<M.SprintSummaryView[]>(`${this.base}/projects/${projectId}/sprints`,
+      { params: status ? { status } : {} });
+  }
+  createSprint(projectId: number, body: M.SprintForm) {
+    return this.http.post<M.SprintSummaryView>(`${this.base}/projects/${projectId}/sprints`, body);
+  }
+  sprintDashboard(sprintId: number) {
+    return this.http.get<M.SprintDashboardView>(`${this.base}/sprints/${sprintId}`);
+  }
+  updateSprint(sprintId: number, body: M.SprintForm) {
+    return this.http.put<M.SprintSummaryView>(`${this.base}/sprints/${sprintId}`, body);
+  }
+  deleteSprint(sprintId: number) {
+    return this.http.delete<void>(`${this.base}/sprints/${sprintId}`);
+  }
+  startSprint(sprintId: number) {
+    return this.http.post<M.SprintSummaryView>(`${this.base}/sprints/${sprintId}/start`, {});
+  }
+  completeSprint(sprintId: number, body?: { unfinishedAction: 'BACKLOG' | 'SPRINT'; targetSprintId?: number | null }) {
+    return this.http.post<M.SprintSummaryView>(`${this.base}/sprints/${sprintId}/complete`, body ?? {});
+  }
+  addSprintIssues(sprintId: number, issueIds: number[]) {
+    return this.http.post<M.SprintDashboardView>(`${this.base}/sprints/${sprintId}/issues`, { issueIds });
+  }
+  removeSprintIssue(sprintId: number, issueId: number) {
+    return this.http.delete<void>(`${this.base}/sprints/${sprintId}/issues/${issueId}`);
+  }
+
   // tags / news
   tags() { return this.http.get<M.TagView[]>(`${this.base}/tags`); }
   news(projectId: number | null) { return this.http.get<M.NewsView[]>(`${this.base}/news`, { params: projectId ? { projectId } : {} }); }

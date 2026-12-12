@@ -154,3 +154,37 @@ export interface SavedFilterForm {
   isPublic?: boolean;
   criteria: FilterCriteria;
 }
+
+// ---- Phase 8: Product Backlog & Sprint Management
+export type SprintStatus = 'FUTURE' | 'ACTIVE' | 'COMPLETED';
+export interface SprintSummaryRef { id: number; name: string; status: SprintStatus; }
+export interface BacklogItemView {
+  id: number; projectId: number; projectName: string; summary: string;
+  issueType: number; typeLabel: string; status: number; statusLabel: string;
+  priority: number; priorityLabel: string; handler: UserRef | null; storyPoints: number | null;
+  parentIssueId: number | null; parentSummary: string | null; epicId: number | null; epicSummary: string | null;
+  backlogRank: number | null; dateSubmitted: string; lastUpdated: string;
+  sprint: SprintSummaryRef | null;
+}
+export interface SprintForm { name: string; goal?: string; startDate?: string | null; endDate?: string | null; }
+export interface SprintSummaryView {
+  id: number; projectId: number; projectName: string; name: string; goal: string;
+  startDate: string | null; endDate: string | null; status: SprintStatus;
+  itemCount: number; totalStoryPoints: number; completedItemCount: number; completedStoryPoints: number;
+  createdBy: UserRef | null; createdAt: string; updatedAt: string; startedAt: string | null; completedAt: string | null;
+}
+export interface SprintGroupCount { key: string; label: string; count: number; storyPoints: number; }
+export interface SprintAssigneeGroup {
+  userId: number | null; name: string; totalCount: number; completedCount: number;
+  totalStoryPoints: number; completedStoryPoints: number;
+}
+export interface SprintHistoryView { id: number; user: UserRef | null; eventType: string; details: string; createdAt: string; }
+export interface SprintDashboardView {
+  sprint: SprintSummaryView;
+  totalItems: number; totalStoryPoints: number;
+  completedItems: number; completedStoryPoints: number;
+  remainingItems: number; remainingStoryPoints: number;
+  unassignedItems: number;
+  byType: SprintGroupCount[]; byStatus: SprintGroupCount[]; byAssignee: SprintAssigneeGroup[];
+  items: BacklogItemView[]; history: SprintHistoryView[];
+}

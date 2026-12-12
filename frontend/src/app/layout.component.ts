@@ -93,6 +93,16 @@ import { IconComponent } from './shared/icon.component';
                 <span class="item-icon"><app-icon name="git-pull-request" size="18" /></span>
                 @if (!collapsed() || isMobile()) { <span class="item-label">Issue Hierarchy</span> }
               </a>
+              @if (features.isScrum()) {
+                <a routerLink="/agile/backlog" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Product Backlog' : null">
+                  <span class="item-icon"><app-icon name="sliders" size="18" /></span>
+                  @if (!collapsed() || isMobile()) { <span class="item-label">Product Backlog</span> }
+                </a>
+                <a routerLink="/agile/sprints" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Sprints' : null">
+                  <span class="item-icon"><app-icon name="clock" size="18" /></span>
+                  @if (!collapsed() || isMobile()) { <span class="item-label">Sprints</span> }
+                </a>
+              }
             </div>
           </div>
         }

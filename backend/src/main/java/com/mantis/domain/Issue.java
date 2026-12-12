@@ -62,6 +62,8 @@ public class Issue {
     @Column(name = "acceptance_criteria", columnDefinition = "text") private String acceptanceCriteria;
     @Column(name = "start_date") private LocalDate startDate;
     @Column(name = "due_date") private LocalDate dueDate;
+    /** Product backlog ordering position (lower = higher priority in backlog). */
+    @Column(name = "backlog_rank") private Integer backlogRank;
 
     /** mantis_bug_tag_table */
     @ManyToMany

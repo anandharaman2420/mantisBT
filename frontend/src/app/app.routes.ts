@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { adminGuard, agileGuard, authGuard, developerOrAdminGuard } from './core/auth.guard';
+import { adminGuard, agileGuard, authGuard, developerOrAdminGuard, scrumGuard } from './core/auth.guard';
 
 export const routes: Routes = [
   { path: 'login', loadComponent: () => import('./pages/login.component').then(m => m.LoginComponent) },
@@ -23,6 +23,9 @@ export const routes: Routes = [
       { path: 'agile/subtasks', canActivate: [agileGuard], data: { kind: 'subtasks' }, loadComponent: () => import('./agile/agile-list.component').then(m => m.AgileListComponent) },
       { path: 'agile/hierarchy', canActivate: [agileGuard], loadComponent: () => import('./agile/agile-hierarchy.component').then(m => m.AgileHierarchyComponent) },
       { path: 'agile/hierarchy/:id', canActivate: [agileGuard], loadComponent: () => import('./agile/agile-hierarchy.component').then(m => m.AgileHierarchyComponent) },
+      { path: 'agile/backlog', canActivate: [scrumGuard], loadComponent: () => import('./agile/backlog.component').then(m => m.BacklogComponent) },
+      { path: 'agile/sprints', canActivate: [scrumGuard], loadComponent: () => import('./agile/sprint-list.component').then(m => m.SprintListComponent) },
+      { path: 'agile/sprints/:id', canActivate: [scrumGuard], loadComponent: () => import('./agile/sprint-dashboard.component').then(m => m.SprintDashboardComponent) },
       { path: 'projects', loadComponent: () => import('./pages/projects.component').then(m => m.ProjectsComponent) },
       { path: 'users', canActivate: [adminGuard], loadComponent: () => import('./pages/users.component').then(m => m.UsersComponent) },
       { path: 'custom-fields', canActivate: [developerOrAdminGuard], loadComponent: () => import('./pages/custom-fields.component').then(m => m.CustomFieldsComponent) },

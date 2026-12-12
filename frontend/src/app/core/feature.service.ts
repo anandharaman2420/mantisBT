@@ -31,6 +31,25 @@ export class FeatureService {
     return current ? current.methodology !== METHODOLOGY.BASIC : this.agileProjects().length > 0;
   });
 
+  /** Projects that may use Scrum Backlog & Sprint Management. */
+  readonly scrumProjects = computed<ProjectView[]>(() =>
+    this.features().has('SCRUM_BACKLOG')
+      ? this.auth.projects().filter(p => p.methodology === METHODOLOGY.SCRUM)
+      : []);
+
+  /**
+   * Scrum navigation needs SCRUM_BACKLOG entitlement and a Scrum context:
+   * the selected project (must be SCRUM), or - with "All Projects" - at least one Scrum project.
+   */
+  readonly isScrum = computed(() => {
+    if (!this.features().has('SCRUM_BACKLOG')) return false;
+    const current = this.auth.currentProject();
+    return current ? current.methodology === METHODOLOGY.SCRUM : this.scrumProjects().length > 0;
+  });
+
+  readonly scrumProjectOptions = computed(() =>
+    this.auth.projectOptions().filter(o => this.scrumProjects().some(p => p.id === o.project.id)));
+
   readonly agileProjectOptions = computed(() =>
     this.auth.projectOptions().filter(o => this.agileProjects().some(p => p.id === o.project.id)));
 
@@ -43,6 +62,13 @@ export class FeatureService {
     if (projectId == null || !this.features().has('SCRUM_BACKLOG')) return false;
     const project = this.auth.projects().find(p => p.id === projectId);
     return !!project && project.methodology !== METHODOLOGY.BASIC;
+  }
+
+  /** True when this edition and this project both allow Scrum Backlog & Sprints. */
+  isScrumProject(projectId: number | null | undefined): boolean {
+    if (projectId == null || !this.features().has('SCRUM_BACKLOG')) return false;
+    const project = this.auth.projects().find(p => p.id === projectId);
+    return !!project && project.methodology === METHODOLOGY.SCRUM;
   }
 
   methodologyLabel(code: number | null | undefined): string {
