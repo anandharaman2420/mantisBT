@@ -18,8 +18,8 @@ export function sameTagSet(a: string[], b: string[]): boolean {
 }
 
 /** The values that must be cleared when the selected project changes. */
-export function projectDependentReset(): { categoryId: null; handlerId: null; version: '' } {
-  return { categoryId: null, handlerId: null, version: '' };
+export function projectDependentReset(): { parentIssueId: null; categoryId: null; handlerId: null; version: '' } {
+  return { parentIssueId: null, categoryId: null, handlerId: null, version: '' };
 }
 
 export type SubmitDecision = 'ignore' | 'blocked' | 'submit';
@@ -69,6 +69,8 @@ export function buildCreatePayload(
     customFields
   };
   if (canAssign && v.handlerId != null) body.handlerId = v.handlerId;
+  // optional hierarchy link (bugs only on this form); omit for standalone reports
+  if (v.parentIssueId != null) body.parentIssueId = v.parentIssueId;
   return body;
 }
 

@@ -5,10 +5,11 @@ import {
   ValidatorFn, Validators
 } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Observable, Subject, catchError, distinctUntilChanged, forkJoin, of, switchMap, tap } from 'rxjs';
+import { Observable, Subject, catchError, distinctUntilChanged, forkJoin, map, of, switchMap, tap } from 'rxjs';
 import { AuthService } from '../core/auth.service';
 import { ApiService } from '../core/api.service';
-import { ACCESS, CategoryView, IssueFieldValue, IssueView, TagView, UserRef, VersionView } from '../core/models';
+import { ACCESS, CategoryView, IssueFieldValue, IssueSummary, IssueView, TagView, UserRef, VersionView } from '../core/models';
+import { ISSUE_TYPE } from '../agile/agile-ui';
 import { CfInputComponent } from '../shared/cf-input.component';
 import { IconComponent } from '../shared/icon.component';
 import {
@@ -96,6 +97,7 @@ interface ProjectData {
   versions: VersionView[];
   handlers: UserRef[];
   fields: IssueFieldValue[];
+  parents: IssueSummary[];
 }
 
 /** Used for both "Report Issue" (/report) and "Edit Issue" (/issues/:id/edit). */
@@ -114,6 +116,17 @@ interface ProjectData {
         <a [routerLink]="editing ? ['/issues', id] : ['/issues']" class="btn-cancel">Cancel</a>
       </div>
     </div>
+
+    @if (!editing) {
+      <div class="guide-banner" role="note">
+        <app-icon name="info" size="18" />
+        <div>
+          <strong>Reporting a defect?</strong>
+          Report Issue is used to report software defects and problems. This form creates a Bug in the shared issue backlog.
+          To plan features, user stories and development tasks, use <a routerLink="/agile">Agile Dashboard</a>.
+        </div>
+      </div>
+    }
 
     @if (apiError && !loadFailed) {
       <div class="err" role="alert">
@@ -172,6 +185,23 @@ interface ProjectData {
                   <div class="field-error" id="projectId-err" role="alert">{{ errorFor('projectId') }}</div>
                 }
               </div>
+
+              @if (!editing) {
+                <div class="form-group">
+                  <label for="parentIssueId">Parent issue <span class="muted">(optional)</span></label>
+                  <select id="parentIssueId" formControlName="parentIssueId">
+                    <option [ngValue]="null">– None (standalone bug) –</option>
+                    @for (g of parentGroups; track g.label) {
+                      <optgroup [label]="g.label">
+                        @for (p of g.items; track p.id) {
+                          <option [ngValue]="p.id">#{{ p.id }} · {{ p.summary }}</option>
+                        }
+                      </optgroup>
+                    }
+                  </select>
+                  <div class="field-hint">Optionally link this bug to an Epic, User Story or Task in the same project.</div>
+                </div>
+              }
 
               <div class="form-group">
                 <label for="categoryId">Category</label>
@@ -574,6 +604,29 @@ interface ProjectData {
       color: var(--text-muted);
       font-size: 13.5px;
       margin: 0;
+    }
+
+    .guide-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 14px;
+      background: var(--primary-light);
+      border: 1px solid var(--primary-border);
+      border-radius: var(--radius-sm);
+      color: var(--text-main);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .guide-banner app-icon {
+      color: var(--primary);
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .guide-banner a {
+      font-weight: 600;
     }
 
     .btn-cancel {
@@ -1026,6 +1079,7 @@ export class IssueFormComponent implements OnInit {
   readonly attachmentLimits = ATTACHMENT_LIMITS;
 
   categories: CategoryView[] = [];
+  parents: IssueSummary[] = [];
   handlers: UserRef[] = [];
   versions: VersionView[] = [];
   cfFields: IssueFieldValue[] = [];
@@ -1058,6 +1112,7 @@ export class IssueFormComponent implements OnInit {
 
   readonly form: FormGroup = this.fb.group({
     projectId: this.fb.control<number | null>(null, Validators.required),
+    parentIssueId: this.fb.control<number | null>(null),
     categoryId: this.fb.control<number | null>(null, this.categoryValidator),
     reproducibility: this.fb.control<number>(10, Validators.required),
     severity: this.fb.control<number>(50, Validators.required),
@@ -1092,6 +1147,7 @@ export class IssueFormComponent implements OnInit {
         this.categories = [];
         this.versions = [];
         this.handlers = [];
+        this.parents = [];
         this.ctl('categoryId').disable({ emitEvent: false });
         this.ctl('handlerId').disable({ emitEvent: false });
         if (!this.editing) this.rebuildCustomFields([]);
@@ -1147,8 +1203,17 @@ export class IssueFormComponent implements OnInit {
 
   // ------------------------------------------------------------------ data loading
 
+  get parentGroups(): { label: string; items: IssueSummary[] }[] {
+    const byType = (type: number) => this.parents.filter(p => p.issueType === type);
+    return [
+      { label: 'Epics', items: byType(ISSUE_TYPE.EPIC) },
+      { label: 'User Stories', items: byType(ISSUE_TYPE.STORY) },
+      { label: 'Tasks', items: byType(ISSUE_TYPE.TASK) }
+    ].filter(g => g.items.length > 0);
+  }
+
   private fetchProjectData(pid: number | null): Observable<ProjectData> {
-    if (pid == null) return of({ categories: [], versions: [], handlers: [], fields: [] });
+    if (pid == null) return of({ categories: [], versions: [], handlers: [], fields: [], parents: [] });
     return forkJoin({
       categories: this.api.categories(pid).pipe(catchError(() => of([] as CategoryView[]))),
       versions: this.api.versions(pid).pipe(catchError(() => of([] as VersionView[]))),
@@ -1157,14 +1222,26 @@ export class IssueFormComponent implements OnInit {
         : of([] as UserRef[]),
       fields: this.editing
         ? of([] as IssueFieldValue[])
-        : this.api.reportFields(pid).pipe(catchError(() => of([] as IssueFieldValue[])))
+        : this.api.reportFields(pid).pipe(catchError(() => of([] as IssueFieldValue[]))),
+      parents: this.loadParentOptions(pid)
     });
+  }
+
+  /** Parent choices for a new bug: existing Epics, User Stories and Tasks of the same project. */
+  private loadParentOptions(pid: number): Observable<IssueSummary[]> {
+    if (this.editing) return of([] as IssueSummary[]);
+    return forkJoin({
+      epics: this.api.agileList('epics', pid).pipe(catchError(() => of([] as IssueSummary[]))),
+      stories: this.api.agileList('stories', pid).pipe(catchError(() => of([] as IssueSummary[]))),
+      tasks: this.api.agileList('tasks', pid).pipe(catchError(() => of([] as IssueSummary[])))
+    }).pipe(map(g => [...g.epics, ...g.stories, ...g.tasks]));
   }
 
   private applyProjectData(data: ProjectData) {
     this.categories = data.categories;
     this.versions = data.versions;
     this.handlers = data.handlers;
+    this.parents = data.parents;
 
     if (!this.editing) {
       this.rebuildCustomFields(data.fields);

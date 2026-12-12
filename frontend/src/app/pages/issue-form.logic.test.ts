@@ -42,8 +42,8 @@ test('sameTagSet ignores order, case and duplicates', () => {
   assert.equal(sameTagSet(['a'], ['a', 'b']), false);
 });
 
-test('projectDependentReset clears category, handler and version', () => {
-  assert.deepEqual(projectDependentReset(), { categoryId: null, handlerId: null, version: '' });
+test('projectDependentReset clears parent, category, handler and version', () => {
+  assert.deepEqual(projectDependentReset(), { parentIssueId: null, categoryId: null, handlerId: null, version: '' });
 });
 
 test('a second submit while a request is in flight is ignored', () => {
@@ -83,6 +83,14 @@ test('create payload omits handler when the user cannot assign or no handler sel
   const form = baseForm();
   assert.equal(buildCreatePayload(form, false, {}).handlerId, undefined);
   assert.equal(buildCreatePayload({ ...form, handlerId: null }, true, {}).handlerId, undefined);
+});
+
+test('create payload sends an optional parent issue and keeps standalone bugs unchanged', () => {
+  const standalone = buildCreatePayload(baseForm(), true, {});
+  assert.equal(standalone.parentIssueId, undefined);
+
+  const linked = buildCreatePayload({ ...baseForm(), parentIssueId: 21 }, true, {});
+  assert.equal(linked.parentIssueId, 21);
 });
 
 test('create payload does not send edit-only workflow fields', () => {

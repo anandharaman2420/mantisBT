@@ -32,6 +32,16 @@ import { statusClass } from './agile-ui';
       </div>
     </div>
 
+    <div class="guide-banner" role="note">
+      <app-icon name="info" size="18" />
+      <div>
+        <strong>Reporting a defect?</strong>
+        Use <a routerLink="/report">Report Issue</a> to create a Bug in this same backlog. A bug can optionally be
+        linked to an Epic, User Story or Task, and all items appear together in
+        <a routerLink="/issues">All Issues</a>.
+      </div>
+    </div>
+
     <div class="kpi-grid">
       <a routerLink="/agile/epics" class="kpi-card epic">
         <div class="kpi-top"><span class="kpi-label">Epics</span><span class="kpi-icon"><app-icon name="map" size="18" /></span></div>
@@ -112,6 +122,11 @@ import { statusClass } from './agile-ui';
     .page-title { font-size: 24px; font-weight: 700; letter-spacing: -0.025em; margin: 0 0 4px;
       display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
     .page-subtitle { color: var(--text-muted); font-size: 13.5px; margin: 0; }
+    .guide-banner { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px;
+      background: var(--primary-light); border: 1px solid var(--primary-border);
+      border-radius: var(--radius-sm); color: var(--text-main); font-size: 13px; line-height: 1.5; }
+    .guide-banner app-icon { color: var(--primary); flex-shrink: 0; margin-top: 1px; }
+    .guide-banner a { font-weight: 600; }
     .project-badge { font-size: 13px; font-weight: 500; padding: 3px 10px; border-radius: var(--radius-full);
       background: var(--primary-light); color: var(--primary); border: 1px solid var(--primary-border); }
     .project-badge.all { background: var(--bg-surface-alt); color: var(--text-muted); border-color: var(--border); }
