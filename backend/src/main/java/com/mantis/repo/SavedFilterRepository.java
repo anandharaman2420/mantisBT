@@ -1,0 +1,18 @@
+package com.mantis.repo;
+
+import com.mantis.domain.SavedFilter;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.List;
+import java.util.Optional;
+
+public interface SavedFilterRepository extends JpaRepository<SavedFilter, Long> {
+    @EntityGraph(attributePaths = {"user", "project"})
+    List<SavedFilter> findByUserIdOrderByNameAsc(Long userId);
+
+    @EntityGraph(attributePaths = {"user", "project"})
+    Optional<SavedFilter> findByIdAndUserId(Long id, Long userId);
+
+    void deleteByProjectId(Long projectId);
+    void deleteByUserId(Long userId);
+}
