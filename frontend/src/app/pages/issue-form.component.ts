@@ -8,6 +8,7 @@ import { Router, RouterLink } from '@angular/router';
 import { Observable, Subject, catchError, distinctUntilChanged, forkJoin, map, of, switchMap, tap } from 'rxjs';
 import { AuthService } from '../core/auth.service';
 import { ApiService } from '../core/api.service';
+import { FeatureService } from '../core/feature.service';
 import { ACCESS, CategoryView, IssueFieldValue, IssueSummary, IssueView, TagView, UserRef, VersionView } from '../core/models';
 import { ISSUE_TYPE } from '../agile/agile-ui';
 import { CfInputComponent } from '../shared/cf-input.component';
@@ -186,7 +187,7 @@ interface ProjectData {
                 }
               </div>
 
-              @if (!editing) {
+              @if (!editing && features.isAgileProject(form.value.projectId)) {
                 <div class="form-group">
                   <label for="parentIssueId">Parent issue <span class="muted">(optional)</span></label>
                   <select id="parentIssueId" formControlName="parentIssueId">
@@ -1055,6 +1056,7 @@ export class IssueFormComponent implements OnInit {
   @Input() id?: string;
 
   auth = inject(AuthService);
+  features = inject(FeatureService);
   private api = inject(ApiService);
   private router = inject(Router);
   private fb = inject(FormBuilder);
@@ -1229,7 +1231,7 @@ export class IssueFormComponent implements OnInit {
 
   /** Parent choices for a new bug: existing Epics, User Stories and Tasks of the same project. */
   private loadParentOptions(pid: number): Observable<IssueSummary[]> {
-    if (this.editing) return of([] as IssueSummary[]);
+    if (this.editing || !this.features.isAgileProject(pid)) return of([] as IssueSummary[]);
     return forkJoin({
       epics: this.api.agileList('epics', pid).pipe(catchError(() => of([] as IssueSummary[]))),
       stories: this.api.agileList('stories', pid).pipe(catchError(() => of([] as IssueSummary[]))),

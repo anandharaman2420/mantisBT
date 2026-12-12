@@ -23,6 +23,8 @@ public final class Lookups {
     // agile issue types (stored in mantis_bug_table.issue_type; 10 = legacy bug)
     public static final int TYPE_BUG = 10, TYPE_TASK = 20, TYPE_USER_STORY = 30, TYPE_EPIC = 40,
             TYPE_SUBTASK = 50;
+    // project methodology (phase 7.2; stored in mantis_project_table.methodology)
+    public static final int METHOD_BASIC = 10, METHOD_SCRUM = 20, METHOD_KANBAN = 30;
     // history types
     public static final int H_NORMAL = 0, H_NEW_BUG = 1, H_NOTE_ADDED = 2, H_NOTE_UPDATED = 3, H_FILE_ADDED = 9,
             H_FILE_DELETED = 10, H_MONITOR = 12, H_UNMONITOR = 13, H_REL_ADDED = 18, H_REL_DELETED = 19,
@@ -53,6 +55,7 @@ public final class Lookups {
             2, "parent of", 3, "child of", 4, "has duplicate");
     public static final Map<Integer, String> ISSUE_TYPE = map(10, "bug", 20, "task", 30, "user story",
             40, "epic", 50, "subtask");
+    public static final Map<Integer, String> METHODOLOGY = map(10, "basic", 20, "scrum", 30, "kanban");
 
     private static Map<Integer, String> map(Object... kv) {
         Map<Integer, String> m = new LinkedHashMap<>();

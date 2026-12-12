@@ -1,0 +1,209 @@
+package com.mantis.web;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mantis.domain.Lookups;
+import com.mantis.domain.Project;
+import com.mantis.domain.User;
+import com.mantis.repo.CategoryRepository;
+import com.mantis.repo.ProjectRepository;
+import com.mantis.repo.UserRepository;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
+/** Phase 7.2: project methodology, edition entitlements and backward compatibility. */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class ProjectMethodologyIntegrationTest {
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url",
+                () -> "jdbc:h2:mem:methodology-" + UUID.randomUUID()
+                        + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=VALUE");
+        registry.add("app.subscription.edition", () -> "ADVANCED");
+    }
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired UserRepository users;
+    @Autowired ProjectRepository projects;
+    @Autowired CategoryRepository categories;
+    @Autowired PasswordEncoder encoder;
+
+    String adminToken;
+    String reporterToken;
+
+    @BeforeAll
+    void setUp() throws Exception {
+        User reporter = users.findByUsername("methodology-reporter").orElseGet(() -> {
+            User u = new User();
+            u.setUsername("methodology-reporter");
+            u.setRealname("Methodology Reporter");
+            u.setEmail("methodology-reporter@example.com");
+            u.setPassword(encoder.encode("secret1"));
+            u.setAccessLevel(Lookups.REPORTER);
+            return users.save(u);
+        });
+        assertThat(reporter.getId()).isNotNull();
+        adminToken = login("administrator", "root");
+        reporterToken = login("methodology-reporter", "secret1");
+    }
+
+    private String login(String username, String password) throws Exception {
+        MvcResult r = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}")).andReturn();
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        return json.readTree(r.getResponse().getContentAsString()).get("token").asText();
+    }
+
+    private JsonNode createProject(String name) throws Exception {
+        MvcResult r = mvc.perform(post("/api/projects").header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"" + name + "\"}")).andReturn();
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        return json.readTree(r.getResponse().getContentAsString());
+    }
+
+    private MvcResult updateMethodology(String token, long projectId, String name, int methodology) throws Exception {
+        return mvc.perform(put("/api/projects/" + projectId).header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"" + name + "\",\"methodology\":" + methodology + "}")).andReturn();
+    }
+
+    private JsonNode createIssue(long projectId, String summary) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("projectId", projectId);
+        body.put("summary", summary);
+        body.put("description", "kept through methodology changes");
+        MvcResult r = mvc.perform(post("/api/issues").header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body))).andReturn();
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        return json.readTree(r.getResponse().getContentAsString());
+    }
+
+    // ================================================================== methodology
+
+    @Test
+    void newProjectsDefaultToBasic() throws Exception {
+        JsonNode created = createProject("Methodology Default " + UUID.randomUUID());
+        assertThat(created.get("methodology").asInt()).isEqualTo(Lookups.METHOD_BASIC);
+
+        JsonNode fetched = json.readTree(mvc.perform(get("/api/projects/" + created.get("id").asLong())
+                .header("Authorization", "Bearer " + adminToken)).andReturn().getResponse().getContentAsString());
+        assertThat(fetched.get("methodology").asInt()).isEqualTo(Lookups.METHOD_BASIC);
+    }
+
+    @Test
+    void advancedEditionAllowsScrumButRejectsKanban() throws Exception {
+        JsonNode project = createProject("Methodology Scrum " + UUID.randomUUID());
+        long id = project.get("id").asLong();
+        String name = project.get("name").asText();
+
+        MvcResult scrum = updateMethodology(adminToken, id, name, Lookups.METHOD_SCRUM);
+        assertThat(scrum.getResponse().getStatus()).isEqualTo(200);
+        assertThat(json.readTree(scrum.getResponse().getContentAsString()).get("methodology").asInt())
+                .isEqualTo(Lookups.METHOD_SCRUM);
+
+        MvcResult kanban = updateMethodology(adminToken, id, name, Lookups.METHOD_KANBAN);
+        assertThat(kanban.getResponse().getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    void downgradeToBasicKeepsIssuesAndDisablesAgileApis() throws Exception {
+        JsonNode project = createProject("Methodology Preserve " + UUID.randomUUID());
+        long id = project.get("id").asLong();
+        String name = project.get("name").asText();
+        assertThat(updateMethodology(adminToken, id, name, Lookups.METHOD_SCRUM).getResponse().getStatus())
+                .isEqualTo(200);
+
+        JsonNode issue = createIssue(id, "Issue that must survive the methodology change");
+        long issueId = issue.get("id").asLong();
+        assertThat(mvc.perform(get("/api/agile/epics?projectId=" + id)
+                .header("Authorization", "Bearer " + adminToken)).andReturn().getResponse().getStatus())
+                .isEqualTo(200);
+
+        MvcResult basic = updateMethodology(adminToken, id, name, Lookups.METHOD_BASIC);
+        assertThat(basic.getResponse().getStatus()).isEqualTo(200);
+        assertThat(json.readTree(basic.getResponse().getContentAsString()).get("methodology").asInt())
+                .isEqualTo(Lookups.METHOD_BASIC);
+
+        assertThat(mvc.perform(get("/api/issues/" + issueId)
+                .header("Authorization", "Bearer " + adminToken)).andReturn().getResponse().getStatus())
+                .isEqualTo(200);
+        assertThat(mvc.perform(get("/api/agile/epics?projectId=" + id)
+                .header("Authorization", "Bearer " + adminToken)).andReturn().getResponse().getStatus())
+                .isEqualTo(403);
+    }
+
+    @Test
+    void existingMethodologyCanBeKeptWhenEditionNoLongerOffersIt() throws Exception {
+        Project legacy = new Project();
+        legacy.setName("Legacy Kanban " + UUID.randomUUID());
+        legacy.setMethodology(Lookups.METHOD_KANBAN);
+        projects.save(legacy);
+
+        MvcResult result = updateMethodology(adminToken, legacy.getId(), legacy.getName(), Lookups.METHOD_KANBAN);
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+
+        // The project can move to an entitled methodology ...
+        assertThat(updateMethodology(adminToken, legacy.getId(), legacy.getName(), Lookups.METHOD_SCRUM)
+                .getResponse().getStatus()).isEqualTo(200);
+        // ... but cannot move back to one the edition no longer offers.
+        assertThat(updateMethodology(adminToken, legacy.getId(), legacy.getName(), Lookups.METHOD_KANBAN)
+                .getResponse().getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    void invalidMethodologyIsRejected() throws Exception {
+        JsonNode project = createProject("Methodology Invalid " + UUID.randomUUID());
+        MvcResult r = updateMethodology(adminToken, project.get("id").asLong(), project.get("name").asText(), 999);
+        assertThat(r.getResponse().getStatus()).isEqualTo(400);
+    }
+
+    @Test
+    void reporterCannotChangeMethodology() throws Exception {
+        JsonNode project = createProject("Methodology Permission " + UUID.randomUUID());
+        MvcResult r = updateMethodology(reporterToken, project.get("id").asLong(), project.get("name").asText(),
+                Lookups.METHOD_SCRUM);
+        assertThat(r.getResponse().getStatus()).isEqualTo(403);
+    }
+
+    // ================================================================== entitlements exposed to the client
+
+    @Test
+    void configAndMetaExposeEditionAndMethodologies() throws Exception {
+        JsonNode config = json.readTree(mvc.perform(get("/api/config")
+                .header("Authorization", "Bearer " + adminToken)).andReturn().getResponse().getContentAsString());
+        assertThat(config.get("edition").asText()).isEqualTo("ADVANCED");
+        assertThat(config.get("features").toString()).contains("SCRUM_BACKLOG").doesNotContain("KANBAN_BOARD");
+        assertThat(config.get("methodologies").toString()).isEqualTo("[10,20]");
+
+        JsonNode meta = json.readTree(mvc.perform(get("/api/meta")
+                .header("Authorization", "Bearer " + adminToken)).andReturn().getResponse().getContentAsString());
+        assertThat(meta.get("methodology").get("10").asText()).isEqualTo("basic");
+        assertThat(meta.get("methodology").get("20").asText()).isEqualTo("scrum");
+        assertThat(meta.get("methodology").get("30").asText()).isEqualTo("kanban");
+    }
+}

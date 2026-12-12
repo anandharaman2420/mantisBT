@@ -4,6 +4,7 @@ import { forkJoin, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
+import { FeatureService } from '../core/feature.service';
 import { AgileKind, IssueSummary, IssueView } from '../core/models';
 import { IconComponent } from '../shared/icon.component';
 import { EDITABLE_TYPES, ISSUE_TYPE, typeInfo } from './agile-ui';
@@ -42,7 +43,7 @@ import { EDITABLE_TYPES, ISSUE_TYPE, typeInfo } from './agile-ui';
             <select id="agile-project" name="projectId" [(ngModel)]="model.projectId"
                     (ngModelChange)="onProjectChange()" [disabled]="!!editIssue">
               <option [ngValue]="null">– Select Project –</option>
-              @for (o of auth.projectOptions(); track o.project.id) {
+              @for (o of features.agileProjectOptions(); track o.project.id) {
                 <option [ngValue]="o.project.id">{{ o.label }}</option>
               }
             </select>
@@ -169,6 +170,7 @@ import { EDITABLE_TYPES, ISSUE_TYPE, typeInfo } from './agile-ui';
 })
 export class AgileIssueFormComponent implements OnInit {
   auth = inject(AuthService);
+  features = inject(FeatureService);
   private api = inject(ApiService);
 
   @Input() kind: AgileKind = 'epics';

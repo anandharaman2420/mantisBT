@@ -1,10 +1,13 @@
 package com.mantis.service;
 
+import com.mantis.domain.Feature;
 import com.mantis.domain.Issue;
 import com.mantis.domain.Lookups;
+import com.mantis.domain.Project;
 import com.mantis.domain.User;
 import com.mantis.dto.Dtos.*;
 import com.mantis.repo.IssueRepository;
+import com.mantis.repo.ProjectRepository;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -13,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * Agile hierarchy on top of the existing Issue entity: Epics, User Stories, Tasks, Bugs and Subtasks.
@@ -23,14 +27,33 @@ import java.util.*;
 public class AgileService {
     private final IssueService issues;
     private final IssueRepository repo;
+    private final ProjectRepository projects;
+    private final EntitlementService entitlements;
 
-    public AgileService(IssueService issues, IssueRepository repo) {
+    public AgileService(IssueService issues, IssueRepository repo, ProjectRepository projects,
+                        EntitlementService entitlements) {
         this.issues = issues;
         this.repo = repo;
+        this.projects = projects;
+        this.entitlements = entitlements;
     }
 
     private static ResponseStatusException bad(String m) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, m);
+    }
+
+    /** Agile APIs require both the edition entitlement and an Agile project methodology. */
+    private void requireAgile(Project project) {
+        if (project.getMethodology() == Lookups.METHOD_BASIC) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Agile features are not enabled for this project. Change its methodology to Scrum or Kanban.");
+        }
+        entitlements.requireFeature(Feature.SCRUM_BACKLOG);
+    }
+
+    private Project projectOrThrow(Long id) {
+        return projects.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found"));
     }
 
     // ------------------------------------------------------------------ create
@@ -41,6 +64,7 @@ public class AgileService {
     public IssueView createSubtask(User me, AgileIssueForm f) { return create(me, Lookups.TYPE_SUBTASK, f); }
 
     private IssueView create(User me, int type, AgileIssueForm f) {
+        requireAgile(projectOrThrow(f.projectId()));
         Issue created = issues.create(me, toForm(type, f));
         return issues.view(me, created);
     }
@@ -69,15 +93,23 @@ public class AgileService {
     @Transactional(readOnly = true)
     public List<IssueSummary> list(User me, Long projectId, int type) {
         if (!Lookups.ISSUE_TYPE.containsKey(type)) throw bad("Invalid issue type: " + type);
+        entitlements.requireFeature(Feature.SCRUM_BACKLOG);
+        if (projectId != null) requireAgile(projectOrThrow(projectId));
         IssueService.Filter filter = new IssueService.Filter(projectId, null, null, null, null, null, null,
                 null, false, null, List.of(), type);
+        Set<Long> agileProjects = projectId == null
+                ? projects.findAll().stream().filter(p -> p.getMethodology() != Lookups.METHOD_BASIC)
+                    .map(Project::getId).collect(Collectors.toSet())
+                : Set.of(projectId);
         return issues.searchAll(me, filter, Sort.by(Sort.Direction.ASC, "id")).stream()
+                .filter(i -> agileProjects.contains(i.getProject().getId()))
                 .map(Mapper::summary).toList();
     }
 
     @Transactional(readOnly = true)
     public List<IssueSummary> children(User me, Long id) {
         Issue parent = issues.getVisible(me, id);
+        requireAgile(parent.getProject());
         return repo.findByParentIssueIdOrderByIdAsc(parent.getId()).stream()
                 .filter(i -> issues.canSee(me, i))
                 .map(Mapper::summary).toList();
@@ -86,6 +118,7 @@ public class AgileService {
     @Transactional(readOnly = true)
     public ParentIssueView parent(User me, Long id) {
         Issue issue = issues.getVisible(me, id);
+        requireAgile(issue.getProject());
         Issue parent = issue.getParentIssue();
         if (parent == null || !issues.canSee(me, parent)) return null;
         return new ParentIssueView(parent.getId(), parent.getIssueType(),
@@ -97,6 +130,7 @@ public class AgileService {
     @Transactional(readOnly = true)
     public EpicHierarchy hierarchy(User me, Long epicId) {
         Issue epic = issues.getVisible(me, epicId);
+        requireAgile(epic.getProject());
         if (epic.getIssueType() != Lookups.TYPE_EPIC)
             throw bad("Issue #" + epicId + " is not an epic");
         List<HierarchyNode> children = childNodes(me, epic, new HashSet<>());
@@ -133,18 +167,21 @@ public class AgileService {
     // ------------------------------------------------------------------ updates
 
     public IssueView updateHierarchy(User me, Long id, TypeParentForm f) {
+        requireAgile(issues.getVisible(me, id).getProject());
         Issue updated = issues.update(me, id,
                 partialForm(f.issueType(), f.parentIssueId(), f.epicId(), null, null, null, null));
         return issues.view(me, updated);
     }
 
     public IssueView updateStoryPoints(User me, Long id, StoryPointsForm f) {
+        requireAgile(issues.getVisible(me, id).getProject());
         Issue updated = issues.update(me, id,
                 partialForm(null, null, null, f.storyPoints(), null, null, null));
         return issues.view(me, updated);
     }
 
     public IssueView updateAcceptanceCriteria(User me, Long id, AcceptanceCriteriaForm f) {
+        requireAgile(issues.getVisible(me, id).getProject());
         Issue updated = issues.update(me, id,
                 partialForm(null, null, null, null, f.acceptanceCriteria(), null, null));
         return issues.view(me, updated);

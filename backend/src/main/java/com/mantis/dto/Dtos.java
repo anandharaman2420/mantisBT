@@ -21,10 +21,12 @@ public final class Dtos {
     public record ChangePassword(@NotBlank String currentPassword, @NotBlank @Size(min = 6) String newPassword) {}
 
     public record ProjectView(Long id, String name, int status, boolean enabled, int viewState,
-                              String description, int myAccess, Long parentId, boolean inheritParent) {}
+                              String description, int myAccess, Long parentId, boolean inheritParent,
+                              int methodology) {}
     public record ProjectForm(@NotBlank @Size(max = 128) String name, Integer status, Boolean enabled,
                               Integer viewState, String description,
-                              /** parentId: null = unchanged, 0 = make top level */ Long parentId, Boolean inheritParent) {}
+                              /** parentId: null = unchanged, 0 = make top level */ Long parentId, Boolean inheritParent,
+                              /** methodology: null = unchanged (create -> Basic) */ Integer methodology) {}
     public record CategoryView(Long id, String name, Long defaultHandlerId, String defaultHandlerName, boolean inherited) {}
     public record CategoryForm(@NotBlank @Size(max = 128) String name, Long defaultHandlerId) {}
     public record VersionView(Long id, String version, String description, boolean released, boolean obsolete,
@@ -153,7 +155,8 @@ public final class Dtos {
     public record CopyResult(int categories, int versions, int members, int customFields, List<RowMessage> problems) {}
     public record BulkResult(int succeeded, List<BulkFailure> failures) {}
 
-    public record AppConfig(boolean timeTracking) {}
+    public record AppConfig(boolean timeTracking, String edition, List<String> features,
+                            List<Integer> methodologies) {}
     public record TimeEntry(Long issueId, String summary, String projectName, UserRef user, Instant date, int minutes, String note) {}
     public record TimeUserTotal(UserRef user, long minutes) {}
     public record TimeReport(List<TimeEntry> entries, List<TimeUserTotal> byUser, long totalMinutes) {}

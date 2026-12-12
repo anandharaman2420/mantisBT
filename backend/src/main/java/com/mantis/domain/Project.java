@@ -20,4 +20,6 @@ public class Project {
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "parent_id") private Project parent;
     /** inherit categories, versions, custom fields and access levels from the parent (DDL default keeps old rows valid) */
     @Column(name = "inherit_parent", columnDefinition = "boolean default true") private boolean inheritParent = true;
+    /** 10 basic, 20 scrum, 30 kanban (DDL default keeps existing projects on Basic) */
+    @Column(nullable = false, columnDefinition = "integer default 10") private int methodology = Lookups.METHOD_BASIC;
 }

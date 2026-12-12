@@ -15,7 +15,7 @@ export class AuthService {
 
   user = signal<UserView | null>(null);
   meta = signal<Meta>({});
-  config = signal<AppConfig>({ timeTracking: false });
+  config = signal<AppConfig>({ timeTracking: false, edition: 'BASIC', features: [], methodologies: [10] });
   projects = signal<ProjectView[]>([]);
   /** null = "All Projects" */
   projectId = signal<number | null>(this.readProject());

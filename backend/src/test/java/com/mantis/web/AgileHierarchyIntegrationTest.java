@@ -3,6 +3,7 @@ package com.mantis.web;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mantis.domain.Category;
+import com.mantis.domain.Lookups;
 import com.mantis.domain.Project;
 import com.mantis.domain.User;
 import com.mantis.repo.CategoryRepository;
@@ -64,6 +65,9 @@ class AgileHierarchyIntegrationTest {
         Project p = projects.findAllByOrderByName().stream()
                 .filter(x -> "Sample Project".equals(x.getName())).findFirst().orElseThrow();
         projectId = p.getId();
+        // Phase 7.2: Agile APIs require an Agile methodology. Other tests keep the Basic default.
+        p.setMethodology(Lookups.METHOD_SCRUM);
+        projects.save(p);
         Category c = categories.findByProjectIdOrderByName(projectId).stream()
                 .filter(x -> "General".equals(x.getName())).findFirst().orElseThrow();
         categoryId = c.getId();
@@ -242,6 +246,7 @@ class AgileHierarchyIntegrationTest {
     void parentMustBelongToTheSameProject() throws Exception {
         Project other = new Project();
         other.setName("Agile Other " + UUID.randomUUID());
+        other.setMethodology(Lookups.METHOD_SCRUM);
         projects.save(other);
         JsonNode otherEpic = json.readTree(mvc.perform(post("/api/agile/epics")
                 .header("Authorization", "Bearer " + devToken).contentType(MediaType.APPLICATION_JSON)

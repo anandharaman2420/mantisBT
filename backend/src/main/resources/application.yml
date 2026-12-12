@@ -47,6 +47,10 @@ app:
     from: ${MAIL_FROM:mantis@localhost}
   time-tracking:
     enabled: ${TIME_TRACKING_ENABLED:true}            # developers can log time on notes, managers get the time report
+  # Commercial edition (phase 7.2). Features and allowed project methodologies are derived from this value.
+  # BASIC = issue tracking, ADVANCED = + Scrum, PREMIUM = + Kanban and advanced capabilities.
+  subscription:
+    edition: ${SUBSCRIPTION_EDITION:PREMIUM}
   cors-origins: ${CORS_ORIGINS:http://localhost:4200}
   # MantisBT REST / SOAP compatibility layer (see docs/API_COMPATIBILITY.md)
   api:

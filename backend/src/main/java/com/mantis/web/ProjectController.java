@@ -5,6 +5,7 @@ import com.mantis.dto.Dtos.*;
 import com.mantis.repo.*;
 import com.mantis.security.CurrentUser;
 import com.mantis.service.AccessService;
+import com.mantis.service.EntitlementService;
 import com.mantis.service.Mapper;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -31,14 +32,16 @@ public class ProjectController {
     private final AccessService access;
     private final CustomFieldProjectRepository fieldLinks;
     private final SavedFilterRepository savedFilters;
+    private final EntitlementService entitlements;
 
     public ProjectController(ProjectRepository projects, CategoryRepository categories, VersionRepository versions,
                              ProjectUserRepository members, UserRepository users, IssueRepository issues,
                              NewsRepository news, CurrentUser current, AccessService access,
-                             CustomFieldProjectRepository fieldLinks, SavedFilterRepository savedFilters) {
+                             CustomFieldProjectRepository fieldLinks, SavedFilterRepository savedFilters,
+                             EntitlementService entitlements) {
         this.projects = projects; this.categories = categories; this.versions = versions; this.members = members;
         this.users = users; this.issues = issues; this.news = news; this.current = current; this.access = access;
-        this.fieldLinks = fieldLinks; this.savedFilters = savedFilters;
+        this.fieldLinks = fieldLinks; this.savedFilters = savedFilters; this.entitlements = entitlements;
     }
 
     private ResponseStatusException bad(String m) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, m); }
@@ -137,6 +140,13 @@ public class ProjectController {
             p.setViewState(f.viewState());
         }
         if (f.description() != null) p.setDescription(f.description());
+        if (f.methodology() != null) {
+            if (!Lookups.METHODOLOGY.containsKey(f.methodology())) throw bad("Invalid project methodology");
+            // Unchanged values stay valid when an edition is downgraded; only new choices need the entitlement.
+            if (p.getMethodology() != f.methodology()) entitlements.requireMethodology(f.methodology());
+            // Methodology is only metadata: issues, notes, history and hierarchy rows are never removed here.
+            p.setMethodology(f.methodology());
+        }
     }
 
     // ------------------------------------------------------------ categories

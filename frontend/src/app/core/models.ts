@@ -3,7 +3,7 @@ export interface UserView { id: number; username: string; realname: string; emai
   enabled: boolean; protectedUser: boolean; dateCreated: string; lastVisit: string | null; emailEnabled: boolean; }
 export interface LoginResponse { token: string; user: UserView; }
 export interface ProjectView { id: number; name: string; status: number; enabled: boolean; viewState: number;
-  description: string; myAccess: number; parentId: number | null; inheritParent: boolean; }
+  description: string; myAccess: number; parentId: number | null; inheritParent: boolean; methodology: number; }
 export interface CategoryView { id: number; name: string; defaultHandlerId: number | null; defaultHandlerName: string | null; inherited: boolean; }
 export interface VersionView { id: number; version: string; description: string; released: boolean; obsolete: boolean; dateOrder: string; inherited: boolean; }
 export interface MemberView { userId: number; username: string; realname: string; accessLevel: number; }
@@ -84,7 +84,7 @@ export const CF_TYPES = [
 ];
 export interface BulkFailure { issueId: number; message: string; }
 export interface BulkResult { succeeded: number; failures: BulkFailure[]; }
-export interface AppConfig { timeTracking: boolean; }
+export interface AppConfig { timeTracking: boolean; edition: string; features: string[]; methodologies: number[]; }
 export interface TimeEntry { issueId: number; summary: string; projectName: string; user: UserRef; date: string; minutes: number; note: string; }
 export interface TimeUserTotal { user: UserRef; minutes: number; }
 export interface TimeReport { entries: TimeEntry[]; byUser: TimeUserTotal[]; totalMinutes: number; }
@@ -119,6 +119,8 @@ export interface IssueQuery {
 }
 
 export const ACCESS = { VIEWER: 10, REPORTER: 25, UPDATER: 40, DEVELOPER: 55, MANAGER: 70, ADMINISTRATOR: 90 };
+/** Project methodology codes (phase 7.2); labels come from /api/meta. */
+export const METHODOLOGY = { BASIC: 10, SCRUM: 20, KANBAN: 30 } as const;
 
 export interface FilterCriteria {
   projectId?: number | null;

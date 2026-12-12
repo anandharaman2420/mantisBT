@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { AuthService } from './auth.service';
+import { FeatureService } from './feature.service';
 
 export const authGuard: CanActivateFn = async () => {
   const auth = inject(AuthService);
@@ -20,4 +21,10 @@ export const adminGuard: CanActivateFn = () => {
 export const developerOrAdminGuard: CanActivateFn = () => {
   const auth = inject(AuthService);
   return auth.isAdmin() || (auth.user()?.accessLevel ?? 0) >= 55 ? true : inject(Router).createUrlTree(['/']);
+};
+
+/** Agile pages need both an Agile edition and a Scrum/Kanban project. */
+export const agileGuard: CanActivateFn = () => {
+  const features = inject(FeatureService);
+  return features.isAgile() ? true : inject(Router).createUrlTree(['/']);
 };

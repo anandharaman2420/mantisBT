@@ -2,6 +2,7 @@ import { Component, HostListener, OnInit, computed, inject, signal } from '@angu
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from './core/auth.service';
+import { FeatureService } from './core/feature.service';
 import { IconComponent } from './shared/icon.component';
 
 @Component({
@@ -65,34 +66,36 @@ import { IconComponent } from './shared/icon.component';
           </div>
         </div>
 
-        <!-- AGILE Group -->
-        <div class="nav-group">
-          @if (!collapsed() || isMobile()) {
-            <div class="group-title">AGILE</div>
-          }
-          <div class="nav-items">
-            <a routerLink="/agile" routerLinkActive="active" [routerLinkActiveOptions]="{exact:true}" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Agile Dashboard' : null">
-              <span class="item-icon"><app-icon name="folder-kanban" size="18" /></span>
-              @if (!collapsed() || isMobile()) { <span class="item-label">Agile Dashboard</span> }
-            </a>
-            <a routerLink="/agile/epics" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Epics' : null">
-              <span class="item-icon"><app-icon name="map" size="18" /></span>
-              @if (!collapsed() || isMobile()) { <span class="item-label">Epics</span> }
-            </a>
-            <a routerLink="/agile/stories" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'User Stories' : null">
-              <span class="item-icon"><app-icon name="tag" size="18" /></span>
-              @if (!collapsed() || isMobile()) { <span class="item-label">User Stories</span> }
-            </a>
-            <a routerLink="/agile/tasks" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Tasks' : null">
-              <span class="item-icon"><app-icon name="check-circle" size="18" /></span>
-              @if (!collapsed() || isMobile()) { <span class="item-label">Tasks</span> }
-            </a>
-            <a routerLink="/agile/hierarchy" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Issue Hierarchy' : null">
-              <span class="item-icon"><app-icon name="git-pull-request" size="18" /></span>
-              @if (!collapsed() || isMobile()) { <span class="item-label">Issue Hierarchy</span> }
-            </a>
+        <!-- AGILE Group: only for editions/projects that include Agile -->
+        @if (features.isAgile()) {
+          <div class="nav-group">
+            @if (!collapsed() || isMobile()) {
+              <div class="group-title">AGILE</div>
+            }
+            <div class="nav-items">
+              <a routerLink="/agile" routerLinkActive="active" [routerLinkActiveOptions]="{exact:true}" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Agile Dashboard' : null">
+                <span class="item-icon"><app-icon name="folder-kanban" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">Agile Dashboard</span> }
+              </a>
+              <a routerLink="/agile/epics" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Epics' : null">
+                <span class="item-icon"><app-icon name="map" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">Epics</span> }
+              </a>
+              <a routerLink="/agile/stories" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'User Stories' : null">
+                <span class="item-icon"><app-icon name="tag" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">User Stories</span> }
+              </a>
+              <a routerLink="/agile/tasks" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Tasks' : null">
+                <span class="item-icon"><app-icon name="check-circle" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">Tasks</span> }
+              </a>
+              <a routerLink="/agile/hierarchy" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Issue Hierarchy' : null">
+                <span class="item-icon"><app-icon name="git-pull-request" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">Issue Hierarchy</span> }
+              </a>
+            </div>
           </div>
-        </div>
+        }
 
         <!-- PROJECT Group -->
         <div class="nav-group">
@@ -744,6 +747,7 @@ import { IconComponent } from './shared/icon.component';
 })
 export class LayoutComponent implements OnInit {
   auth = inject(AuthService);
+  features = inject(FeatureService);
   private router = inject(Router);
 
   collapsed = signal<boolean>(false);

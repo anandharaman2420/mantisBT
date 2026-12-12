@@ -3,12 +3,13 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../core/auth.service';
 import { ApiService } from '../core/api.service';
+import { FeatureService } from '../core/feature.service';
 import { errMsg } from '../core/auth.interceptor';
 import { BulkCategoriesComponent } from '../shared/bulk-categories.component';
 import { BulkMembersComponent } from '../shared/bulk-members.component';
 import { BulkVersionsComponent } from '../shared/bulk-versions.component';
 import { CopySetupComponent } from '../shared/copy-setup.component';
-import { ACCESS, CategoryView, CustomFieldView, MemberView, NewsView, ProjectView, UserRef, VersionView } from '../core/models';
+import { ACCESS, CategoryView, CustomFieldView, MemberView, METHODOLOGY, NewsView, ProjectView, UserRef, VersionView } from '../core/models';
 import { IconComponent } from '../shared/icon.component';
 
 @Component({
@@ -47,6 +48,7 @@ import { IconComponent } from '../shared/icon.component';
             <thead>
               <tr>
                 <th>Project Name</th>
+                <th>Methodology</th>
                 <th>Status</th>
                 <th>Visibility</th>
                 <th class="right">Action</th>
@@ -58,6 +60,7 @@ import { IconComponent } from '../shared/icon.component';
                   <td>
                     <span class="project-indent-label">{{ o.label }}</span>
                   </td>
+                  <td>{{ features.methodologyLabel(o.project.methodology) }}</td>
                   <td>{{ auth.label('projectStatus', o.project.status) }}</td>
                   <td>{{ auth.label('viewState', o.project.viewState) }}</td>
                   <td class="right">
@@ -96,6 +99,14 @@ import { IconComponent } from '../shared/icon.component';
                 </select>
               </div>
               <div class="form-group">
+                <label>Methodology</label>
+                <select [(ngModel)]="np.methodology">
+                  @for (o of features.methodologyOptions(np.methodology); track o.value) {
+                    <option [ngValue]="o.value" [disabled]="o.disabled">{{ o.label }}</option>
+                  }
+                </select>
+              </div>
+              <div class="form-group">
                 <label>Parent Project</label>
                 <select [(ngModel)]="np.parentId">
                   <option [ngValue]="null">– Top Level (None) –</option>
@@ -121,7 +132,7 @@ import { IconComponent } from '../shared/icon.component';
         <div class="panel project-manage-panel">
           <div class="project-manage-header">
             <div>
-              <span class="parent-chip">Selected Project</span>
+              <span class="parent-chip">Selected Project · {{ features.methodologyLabel(sel.methodology) }}</span>
               <h2 class="project-name-title">{{ sel.name }}</h2>
             </div>
           </div>
@@ -154,6 +165,14 @@ import { IconComponent } from '../shared/icon.component';
                   <select [(ngModel)]="edit.viewState">
                     @for (o of auth.options('viewState'); track o.value) {
                       <option [ngValue]="o.value">{{ o.label }}</option>
+                    }
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>Methodology</label>
+                  <select [(ngModel)]="edit.methodology">
+                    @for (o of features.methodologyOptions(edit.methodology); track o.value) {
+                      <option [ngValue]="o.value" [disabled]="o.disabled">{{ o.label }}</option>
                     }
                   </select>
                 </div>
@@ -603,10 +622,11 @@ import { IconComponent } from '../shared/icon.component';
 })
 export class ProjectsComponent {
   auth = inject(AuthService);
+  features = inject(FeatureService);
   private api = inject(ApiService);
   MANAGER = ACCESS.MANAGER;
   error = '';
-  np: any = { name: '', status: 10, viewState: 10, parentId: null };
+  np: any = { name: '', status: 10, viewState: 10, parentId: null, methodology: METHODOLOGY.BASIC };
   sel: ProjectView | null = null;
   edit: any = {};
   tabs = ['Details', 'Categories', 'Versions', 'Members', 'Custom fields', 'Copy setup', 'News'];
@@ -651,7 +671,7 @@ export class ProjectsComponent {
   create() {
     this.api.createProject(this.np).subscribe({
       next: async () => {
-        this.np = { name: '', status: 10, viewState: 10, parentId: null };
+        this.np = { name: '', status: 10, viewState: 10, parentId: null, methodology: METHODOLOGY.BASIC };
         this.error = '';
         await this.auth.reloadProjects();
       },
