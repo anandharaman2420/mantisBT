@@ -50,6 +50,32 @@ export class FeatureService {
   readonly scrumProjectOptions = computed(() =>
     this.auth.projectOptions().filter(o => this.scrumProjects().some(p => p.id === o.project.id)));
 
+  /** Projects that may use Kanban Board (PREMIUM feature). */
+  readonly kanbanProjects = computed<ProjectView[]>(() =>
+    this.features().has('KANBAN_BOARD')
+      ? this.auth.projects().filter(p => p.methodology === METHODOLOGY.KANBAN)
+      : []);
+
+  /**
+   * Kanban navigation needs KANBAN_BOARD entitlement and a Kanban context:
+   * the selected project (must be KANBAN), or - with "All Projects" - at least one Kanban project.
+   */
+  readonly isKanban = computed(() => {
+    if (!this.features().has('KANBAN_BOARD')) return false;
+    const current = this.auth.currentProject();
+    return current ? current.methodology === METHODOLOGY.KANBAN : this.kanbanProjects().length > 0;
+  });
+
+  readonly kanbanProjectOptions = computed(() =>
+    this.auth.projectOptions().filter(o => this.kanbanProjects().some(p => p.id === o.project.id)));
+
+  /** True when this edition and this project both allow Kanban Board. */
+  isKanbanProject(projectId: number | null | undefined): boolean {
+    if (projectId == null || !this.features().has('KANBAN_BOARD')) return false;
+    const project = this.auth.projects().find(p => p.id === projectId);
+    return !!project && project.methodology === METHODOLOGY.KANBAN;
+  }
+
   readonly agileProjectOptions = computed(() =>
     this.auth.projectOptions().filter(o => this.agileProjects().some(p => p.id === o.project.id)));
 

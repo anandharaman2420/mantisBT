@@ -102,6 +102,16 @@ import { IconComponent } from './shared/icon.component';
                   <span class="item-icon"><app-icon name="clock" size="18" /></span>
                   @if (!collapsed() || isMobile()) { <span class="item-label">Sprints</span> }
                 </a>
+                <a routerLink="/agile/scrum-board" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Scrum Board' : null">
+                  <span class="item-icon"><app-icon name="folder-kanban" size="18" /></span>
+                  @if (!collapsed() || isMobile()) { <span class="item-label">Scrum Board</span> }
+                </a>
+              }
+              @if (features.isKanban()) {
+                <a routerLink="/agile/kanban-board" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Kanban Board' : null">
+                  <span class="item-icon"><app-icon name="folder-kanban" size="18" /></span>
+                  @if (!collapsed() || isMobile()) { <span class="item-label">Kanban Board</span> }
+                </a>
               }
             </div>
           </div>

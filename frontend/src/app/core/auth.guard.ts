@@ -34,3 +34,9 @@ export const scrumGuard: CanActivateFn = () => {
   const features = inject(FeatureService);
   return features.isScrum() ? true : inject(Router).createUrlTree(['/']);
 };
+
+/** Kanban Board needs KANBAN_BOARD entitlement and a Kanban project. */
+export const kanbanGuard: CanActivateFn = () => {
+  const features = inject(FeatureService);
+  return features.isKanban() ? true : inject(Router).createUrlTree(['/']);
+};

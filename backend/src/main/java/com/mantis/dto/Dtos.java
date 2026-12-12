@@ -211,4 +211,13 @@ public final class Dtos {
                                       List<SprintGroupCount> byType, List<SprintGroupCount> byStatus,
                                       List<SprintAssigneeGroup> byAssignee, List<BacklogItemView> items,
                                       List<SprintHistoryView> history) {}
+
+    // ---- Phase 9: Scrum & Kanban Boards
+    public record BoardColumnView(int status, String label, int count, Integer wipLimit) {}
+    public record ScrumBoardView(Long projectId, String projectName, SprintSummaryView activeSprint,
+                                 List<BoardColumnView> columns, List<BacklogItemView> items) {}
+    public record KanbanBoardView(Long projectId, String projectName,
+                                  List<BoardColumnView> columns, List<BacklogItemView> items) {}
+    public record WipLimitEntry(@NotNull Integer status, Integer wipLimit) {}
+    public record WipLimitForm(@NotNull List<WipLimitEntry> limits) {}
 }

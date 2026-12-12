@@ -36,17 +36,20 @@ public class ProjectController {
     private final SprintRepository sprints;
     private final SprintIssueRepository sprintIssues;
     private final SprintHistoryRepository sprintHistory;
+    private final KanbanWipLimitRepository wipLimits;
 
     public ProjectController(ProjectRepository projects, CategoryRepository categories, VersionRepository versions,
                              ProjectUserRepository members, UserRepository users, IssueRepository issues,
                              NewsRepository news, CurrentUser current, AccessService access,
                              CustomFieldProjectRepository fieldLinks, SavedFilterRepository savedFilters,
                              EntitlementService entitlements, SprintRepository sprints,
-                             SprintIssueRepository sprintIssues, SprintHistoryRepository sprintHistory) {
+                             SprintIssueRepository sprintIssues, SprintHistoryRepository sprintHistory,
+                             KanbanWipLimitRepository wipLimits) {
         this.projects = projects; this.categories = categories; this.versions = versions; this.members = members;
         this.users = users; this.issues = issues; this.news = news; this.current = current; this.access = access;
         this.fieldLinks = fieldLinks; this.savedFilters = savedFilters; this.entitlements = entitlements;
         this.sprints = sprints; this.sprintIssues = sprintIssues; this.sprintHistory = sprintHistory;
+        this.wipLimits = wipLimits;
     }
 
     private ResponseStatusException bad(String m) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, m); }
@@ -106,6 +109,7 @@ public class ProjectController {
         sprintIssues.deleteByProjectId(id);
         sprintHistory.deleteByProjectId(id);
         sprints.deleteByProjectId(id);
+        wipLimits.deleteByProjectId(id);
         savedFilters.deleteByProjectId(id);
         members.deleteByProjectId(id);
         fieldLinks.deleteByProjectId(id);

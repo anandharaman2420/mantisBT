@@ -188,3 +188,15 @@ export interface SprintDashboardView {
   byType: SprintGroupCount[]; byStatus: SprintGroupCount[]; byAssignee: SprintAssigneeGroup[];
   items: BacklogItemView[]; history: SprintHistoryView[];
 }
+
+// ---- Phase 9: Scrum & Kanban Boards
+export interface BoardColumnView { status: number; label: string; count: number; wipLimit: number | null; }
+export interface ScrumBoardView {
+  projectId: number; projectName: string; activeSprint: SprintSummaryView | null;
+  columns: BoardColumnView[]; items: BacklogItemView[];
+}
+export interface KanbanBoardView {
+  projectId: number; projectName: string;
+  columns: BoardColumnView[]; items: BacklogItemView[];
+}
+export interface WipLimitEntry { status: number; wipLimit: number | null; }

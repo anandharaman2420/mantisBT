@@ -204,6 +204,25 @@ export class ApiService {
     return this.http.delete<void>(`${this.base}/sprints/${sprintId}/issues/${issueId}`);
   }
 
+  // scrum & kanban boards (phase 9)
+  scrumBoard(projectId: number, query: { q?: string; issueType?: number | null; priority?: number | null; handlerId?: number | null } = {}) {
+    const params: Record<string, string> = {};
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== null && v !== undefined && v !== '') params[k] = String(v);
+    }
+    return this.http.get<M.ScrumBoardView>(`${this.base}/projects/${projectId}/scrum-board`, { params });
+  }
+  kanbanBoard(projectId: number, query: { q?: string; issueType?: number | null; priority?: number | null; handlerId?: number | null } = {}) {
+    const params: Record<string, string> = {};
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== null && v !== undefined && v !== '') params[k] = String(v);
+    }
+    return this.http.get<M.KanbanBoardView>(`${this.base}/projects/${projectId}/kanban-board`, { params });
+  }
+  updateKanbanWipLimits(projectId: number, limits: M.WipLimitEntry[]) {
+    return this.http.put<M.KanbanBoardView>(`${this.base}/projects/${projectId}/kanban-board/wip-limits`, { limits });
+  }
+
   // tags / news
   tags() { return this.http.get<M.TagView[]>(`${this.base}/tags`); }
   news(projectId: number | null) { return this.http.get<M.NewsView[]>(`${this.base}/news`, { params: projectId ? { projectId } : {} }); }

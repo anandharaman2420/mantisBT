@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { adminGuard, agileGuard, authGuard, developerOrAdminGuard, scrumGuard } from './core/auth.guard';
+import { adminGuard, agileGuard, authGuard, developerOrAdminGuard, kanbanGuard, scrumGuard } from './core/auth.guard';
 
 export const routes: Routes = [
   { path: 'login', loadComponent: () => import('./pages/login.component').then(m => m.LoginComponent) },
@@ -26,6 +26,8 @@ export const routes: Routes = [
       { path: 'agile/backlog', canActivate: [scrumGuard], loadComponent: () => import('./agile/backlog.component').then(m => m.BacklogComponent) },
       { path: 'agile/sprints', canActivate: [scrumGuard], loadComponent: () => import('./agile/sprint-list.component').then(m => m.SprintListComponent) },
       { path: 'agile/sprints/:id', canActivate: [scrumGuard], loadComponent: () => import('./agile/sprint-dashboard.component').then(m => m.SprintDashboardComponent) },
+      { path: 'agile/scrum-board', canActivate: [scrumGuard], loadComponent: () => import('./agile/scrum-board.component').then(m => m.ScrumBoardComponent) },
+      { path: 'agile/kanban-board', canActivate: [kanbanGuard], loadComponent: () => import('./agile/kanban-board.component').then(m => m.KanbanBoardComponent) },
       { path: 'projects', loadComponent: () => import('./pages/projects.component').then(m => m.ProjectsComponent) },
       { path: 'users', canActivate: [adminGuard], loadComponent: () => import('./pages/users.component').then(m => m.UsersComponent) },
       { path: 'custom-fields', canActivate: [developerOrAdminGuard], loadComponent: () => import('./pages/custom-fields.component').then(m => m.CustomFieldsComponent) },
