@@ -5,7 +5,7 @@
     "ng": "ng",
     "start": "ng serve --proxy-config proxy.conf.json",
     "build": "ng build",
-    "test": "node --no-warnings --test src/app/pages/*.logic.test.ts"
+    "test": "node --experimental-strip-types --no-warnings --test src/app/pages/*.logic.test.ts"
   },
   "private": true,
   "dependencies": {
@@ -24,6 +24,8 @@
     "@angular-devkit/build-angular": "^18.2.0",
     "@angular/cli": "^18.2.0",
     "@angular/compiler-cli": "^18.2.0",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
     "typescript": "~5.5.4"
   }
 }
