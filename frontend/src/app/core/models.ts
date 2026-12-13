@@ -200,3 +200,75 @@ export interface KanbanBoardView {
   columns: BoardColumnView[]; items: BacklogItemView[];
 }
 export interface WipLimitEntry { status: number; wipLimit: number | null; }
+
+// ---- Phase 10: Agile Reports & Analytics
+export type StatusCategory = 'TO_DO' | 'IN_PROGRESS' | 'DONE';
+export interface StatusCategoryEntry { status: number; label: string; category: StatusCategory; }
+export interface BurndownPointView {
+  date: string; remainingItems: number; remainingStoryPoints: number;
+  completedItems: number; completedStoryPoints: number; scopeItems: number; scopeStoryPoints: number;
+}
+export interface SprintBurndownView {
+  sprintId: number | null; sprintName: string | null; sprintStatus: string | null;
+  startDate: string | null; endDate: string | null; totalItems: number; totalStoryPoints: number;
+  historicalOnly: boolean; points: BurndownPointView[]; warnings: string[];
+}
+export interface VelocitySprintView {
+  sprintId: number; sprintName: string; startDate: string | null; endDate: string | null;
+  completedAt: string | null; committedItems: number; committedStoryPoints: number;
+  completedItems: number; completedStoryPoints: number; addedItems: number; addedStoryPoints: number;
+  removedItems: number; removedStoryPoints: number;
+}
+export interface VelocityView {
+  projectId: number; projectName: string; metric: string;
+  averageCommitted: number; averageCompleted: number; sprintCount: number; sprints: VelocitySprintView[];
+}
+export interface ReportIssueView {
+  issueId: number; summary: string; issueType: number; typeLabel: string;
+  status: number; statusLabel: string; storyPoints: number | null; assignee: string; completed: boolean;
+}
+export interface SprintReportView {
+  sprintId: number; sprintName: string; sprintStatus: string;
+  startDate: string | null; endDate: string | null;
+  committedItems: number; committedStoryPoints: number;
+  completedItems: number; completedStoryPoints: number;
+  notCompletedItems: number; notCompletedStoryPoints: number;
+  completedIssues: ReportIssueView[]; notCompletedIssues: ReportIssueView[];
+  addedDuringSprint: ReportIssueView[]; removedDuringSprint: ReportIssueView[];
+  committedIssues: ReportIssueView[]; historicalOnly: boolean;
+}
+export interface EpicProgressView {
+  epicId: number; summary: string; status: number; statusLabel: string;
+  totalIssues: number; completedIssues: number; totalStoryPoints: number; completedStoryPoints: number;
+  percentComplete: number; startDate: string | null; targetDate: string | null;
+}
+export interface ReleaseProgressView {
+  version: string; released: boolean; obsolete: boolean;
+  totalIssues: number; completedIssues: number; totalStoryPoints: number; completedStoryPoints: number;
+  percentComplete: number;
+}
+export interface WorkloadRow {
+  userId: number; name: string; assignedItems: number; openItems: number; inProgressItems: number;
+  doneItems: number; storyPoints: number; doneStoryPoints: number; completedInRange: number; reopenedInRange: number;
+}
+export interface DeveloperWorkloadView { projectId: number; from: string; to: string; rows: WorkloadRow[]; }
+export interface SprintComparisonRow {
+  sprintId: number; sprintName: string; startDate: string | null; endDate: string | null;
+  committedItems: number; committedStoryPoints: number; completedItems: number; completedStoryPoints: number;
+  addedItems: number; removedItems: number; notCompletedItems: number; notCompletedStoryPoints: number;
+}
+export interface SprintComparisonView { projectId: number; sprints: SprintComparisonRow[]; }
+export interface HistoryDayPoint {
+  date: string; created: number; completed: number; reopened: number;
+  statusChanges: number; storyPointChanges: number; sprintChanges: number;
+}
+export interface AgileHistoryView {
+  projectId: number; from: string; to: string; eventCount: number;
+  historicalOnly: boolean; days: HistoryDayPoint[];
+}
+export interface ReportsOverviewView {
+  projectId: number; projectName: string; statusCategories: StatusCategoryEntry[];
+  recentSprints: SprintSummaryView[]; burndown: SprintBurndownView; velocity: VelocityView;
+  epics: EpicProgressView[]; releases: ReleaseProgressView[];
+  workload: DeveloperWorkloadView; history: AgileHistoryView;
+}

@@ -43,18 +43,20 @@ public class IssueService {
     private final CustomFieldService customFields;
     private final CustomFieldValueRepository fieldValues;
     private final SprintIssueRepository sprintIssues;
+    private final AgileEventService agileEvents;
 
     public IssueService(IssueRepository issues, CategoryRepository categories, UserRepository users, TagRepository tags,
                         NoteRepository notes, AttachmentRepository attachments, HistoryRepository historyRepo,
                         MonitorRepository monitors, RelationshipRepository relationships, AccessService access,
                         HistoryService history, NotificationService notifier,
                         CustomFieldService customFields, CustomFieldValueRepository fieldValues,
-                        SprintIssueRepository sprintIssues,
+                        SprintIssueRepository sprintIssues, AgileEventService agileEvents,
                         @org.springframework.beans.factory.annotation.Value("${app.time-tracking.enabled}") boolean trackTime) {
         this.issues = issues; this.categories = categories; this.users = users; this.tags = tags;
         this.notes = notes; this.attachments = attachments; this.historyRepo = historyRepo; this.monitors = monitors;
         this.relationships = relationships; this.access = access; this.history = history; this.notifier = notifier;
         this.customFields = customFields; this.fieldValues = fieldValues; this.sprintIssues = sprintIssues;
+        this.agileEvents = agileEvents;
         this.trackTime = trackTime;
     }
 
@@ -657,6 +659,14 @@ public class IssueService {
     public void delete(User me, Long id) {
         Issue i = getVisible(me, id);
         access.require(me, i.getProject(), Lookups.DEVELOPER);           // delete_bug_threshold
+        // Phase 10: preserve a reporting snapshot before the issue (and its history) is deleted.
+        Long sprintId = sprintIssues.findByIssueId(i.getId()).stream()
+                .map(SprintIssue::getSprint)
+                .filter(sp -> sp.getStatus() != SprintStatus.COMPLETED)
+                .map(Sprint::getId)
+                .findFirst()
+                .orElse(null);
+        agileEvents.recordIssueDeleted(me, i, sprintId);
         // keep the hierarchy intact: children become top-level and direct epic links are cleared
         for (Issue child : issues.findByParentIssueIdOrderByIdAsc(i.getId())) {
             child.setParentIssue(null);

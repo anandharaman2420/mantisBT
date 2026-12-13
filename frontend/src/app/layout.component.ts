@@ -113,6 +113,10 @@ import { IconComponent } from './shared/icon.component';
                   @if (!collapsed() || isMobile()) { <span class="item-label">Kanban Board</span> }
                 </a>
               }
+              <a routerLink="/agile/reports" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Reports & Analytics' : null">
+                <span class="item-icon"><app-icon name="bar-chart-2" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">Reports & Analytics</span> }
+              </a>
             </div>
           </div>
         }
@@ -793,6 +797,7 @@ export class LayoutComponent implements OnInit {
     if (url === '/' || url === '') return 'Dashboard';
     if (url.startsWith('/my-view')) return 'My Issues';
     if (url.startsWith('/agile/hierarchy')) return 'Issue Hierarchy';
+    if (url.startsWith('/agile/reports')) return 'Reports & Analytics';
     if (url.startsWith('/agile/epics')) return 'Epic Management';
     if (url.startsWith('/agile/stories')) return 'User Story Management';
     if (url.startsWith('/agile/tasks')) return 'Task Management';

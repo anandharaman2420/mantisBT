@@ -10,6 +10,8 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.H2Dialect
+  flyway:
+    enabled: false                  # tests let Hibernate create the H2 schema
   mail:
     host: localhost
     port: 25

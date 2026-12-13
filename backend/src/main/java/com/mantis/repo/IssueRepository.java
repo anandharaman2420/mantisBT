@@ -40,6 +40,16 @@ public interface IssueRepository extends JpaRepository<Issue, Long>, JpaSpecific
 
     // ------------------------------------------------------------------ agile hierarchy
 
+    @Override
+    @EntityGraph(attributePaths = {"project", "reporter", "handler", "category"})
+    List<Issue> findAllById(Iterable<Long> ids);
+
+    @EntityGraph(attributePaths = {"project", "reporter", "handler", "category"})
+    List<Issue> findByProjectId(Long projectId);
+
+    @EntityGraph(attributePaths = {"project", "reporter", "handler", "category"})
+    List<Issue> findByProjectIdAndTargetVersionIgnoreCase(Long projectId, String targetVersion);
+
     @EntityGraph(attributePaths = {"project", "reporter", "handler", "category"})
     List<Issue> findByParentIssueIdOrderByIdAsc(Long parentIssueId);
 

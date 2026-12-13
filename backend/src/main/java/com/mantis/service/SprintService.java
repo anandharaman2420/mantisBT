@@ -29,11 +29,14 @@ public class SprintService {
     private final IssueService issueService;
     private final BacklogService backlogService;
     private final HistoryService issueHistory;
+    private final AgileEventService agileEvents;
+    private final StatusCategoryService statusCategories;
 
     public SprintService(SprintRepository sprints, SprintIssueRepository sprintIssues,
                          SprintHistoryRepository sprintHistory, IssueRepository issues,
                          IssueService issueService, BacklogService backlogService,
-                         HistoryService issueHistory) {
+                         HistoryService issueHistory, AgileEventService agileEvents,
+                         StatusCategoryService statusCategories) {
         this.sprints = sprints;
         this.sprintIssues = sprintIssues;
         this.sprintHistory = sprintHistory;
@@ -41,6 +44,8 @@ public class SprintService {
         this.issueService = issueService;
         this.backlogService = backlogService;
         this.issueHistory = issueHistory;
+        this.agileEvents = agileEvents;
+        this.statusCategories = statusCategories;
     }
 
     private static ResponseStatusException bad(String m) {
@@ -72,6 +77,8 @@ public class SprintService {
         h.setEventType(eventType);
         h.setDetails(details);
         sprintHistory.save(h);
+        // Phase 10: mirror the lifecycle event into the reporting ledger.
+        agileEvents.recordSprintHistory(sprint, user, eventType, details, null, null, h.getId());
     }
 
     // ------------------------------------------------------------------ list & view
@@ -107,7 +114,7 @@ public class SprintService {
 
         for (Issue i : visibleIssues) {
             int pts = i.getStoryPoints() == null ? 0 : i.getStoryPoints();
-            boolean done = i.getStatus() >= Lookups.RESOLVED;
+            boolean done = statusCategories.isDone(i.getStatus());
             totalPoints += pts;
             if (done) {
                 completedItems++;
@@ -267,9 +274,13 @@ public class SprintService {
             throw conflict("Only an active sprint can be completed");
         }
 
+        // Phase 10: mark the pre-cleanup scope so reports can reconstruct the sprint as it was
+        // just before unfinished issues were moved to the backlog / next sprint.
+        agileEvents.recordSprintMarker(s, me, AgileEventType.SPRINT_COMPLETION_STARTED);
+
         List<SprintIssue> memberships = sprintIssues.findBySprintIdOrderByIdAsc(sprintId);
         List<SprintIssue> unfinished = memberships.stream()
-                .filter(si -> si.getIssue().getStatus() < Lookups.RESOLVED)
+                .filter(si -> !statusCategories.isDone(si.getIssue().getStatus()))
                 .toList();
 
         String action = form == null || form.unfinishedAction() == null || form.unfinishedAction().isBlank()
@@ -408,7 +419,7 @@ public class SprintService {
         for (Issue i : visible) {
             int pts = i.getStoryPoints() == null ? 0 : i.getStoryPoints();
             totalPts += pts;
-            if (i.getStatus() >= Lookups.RESOLVED) {
+            if (statusCategories.isDone(i.getStatus())) {
                 completedCount++;
                 completedPts += pts;
             }

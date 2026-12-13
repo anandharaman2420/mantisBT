@@ -223,6 +223,50 @@ export class ApiService {
     return this.http.put<M.KanbanBoardView>(`${this.base}/projects/${projectId}/kanban-board/wip-limits`, { limits });
   }
 
+  // agile reports & analytics (phase 10)
+  reportStatusCategories(projectId: number) {
+    return this.http.get<M.StatusCategoryEntry[]>(`${this.base}/projects/${projectId}/reports/status-categories`);
+  }
+  reportsOverview(projectId: number) {
+    return this.http.get<M.ReportsOverviewView>(`${this.base}/projects/${projectId}/reports/overview`);
+  }
+  burndown(projectId: number, sprintId?: number | null) {
+    return this.http.get<M.SprintBurndownView>(`${this.base}/projects/${projectId}/reports/burndown`,
+      { params: sprintId ? { sprintId } : {} });
+  }
+  velocity(projectId: number, count?: number) {
+    return this.http.get<M.VelocityView>(`${this.base}/projects/${projectId}/reports/velocity`,
+      { params: count ? { count } : {} });
+  }
+  reportSprints(projectId: number) {
+    return this.http.get<M.SprintSummaryView[]>(`${this.base}/projects/${projectId}/reports/sprints`);
+  }
+  sprintReport(projectId: number, sprintId: number) {    return this.http.get<M.SprintReportView>(`${this.base}/projects/${projectId}/reports/sprints/${sprintId}`);
+  }
+  epicProgress(projectId: number) {
+    return this.http.get<M.EpicProgressView[]>(`${this.base}/projects/${projectId}/reports/epics`);
+  }
+  releaseProgress(projectId: number) {
+    return this.http.get<M.ReleaseProgressView[]>(`${this.base}/projects/${projectId}/reports/releases`);
+  }
+  workload(projectId: number, from?: string | null, to?: string | null) {
+    const params: Record<string, string> = {};
+    if (from) params['from'] = from;
+    if (to) params['to'] = to;
+    return this.http.get<M.DeveloperWorkloadView>(`${this.base}/projects/${projectId}/reports/workload`, { params });
+  }
+  sprintComparison(projectId: number, sprintIds: number[] = []) {
+    let params = new HttpParams();
+    sprintIds.forEach(id => params = params.append('sprintIds', String(id)));
+    return this.http.get<M.SprintComparisonView>(`${this.base}/projects/${projectId}/reports/sprint-comparison`, { params });
+  }
+  agileHistory(projectId: number, from?: string | null, to?: string | null) {
+    const params: Record<string, string> = {};
+    if (from) params['from'] = from;
+    if (to) params['to'] = to;
+    return this.http.get<M.AgileHistoryView>(`${this.base}/projects/${projectId}/reports/history`, { params });
+  }
+
   // tags / news
   tags() { return this.http.get<M.TagView[]>(`${this.base}/tags`); }
   news(projectId: number | null) { return this.http.get<M.NewsView[]>(`${this.base}/news`, { params: projectId ? { projectId } : {} }); }

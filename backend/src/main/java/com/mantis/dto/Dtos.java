@@ -220,4 +220,62 @@ public final class Dtos {
                                   List<BoardColumnView> columns, List<BacklogItemView> items) {}
     public record WipLimitEntry(@NotNull Integer status, Integer wipLimit) {}
     public record WipLimitForm(@NotNull List<WipLimitEntry> limits) {}
+
+    // ---- Phase 10: Agile Reports & Analytics (all historical, never based on current state only)
+    public record StatusCategoryEntry(int status, String label, String category) {}
+    public record BurndownPointView(LocalDate date, int remainingItems, int remainingStoryPoints,
+                                    int completedItems, int completedStoryPoints,
+                                    int scopeItems, int scopeStoryPoints) {}
+    public record SprintBurndownView(Long sprintId, String sprintName, String sprintStatus,
+                                     LocalDate startDate, LocalDate endDate,
+                                     int totalItems, int totalStoryPoints, boolean historicalOnly,
+                                     List<BurndownPointView> points, List<String> warnings) {}
+    public record VelocitySprintView(Long sprintId, String sprintName, LocalDate startDate, LocalDate endDate,
+                                     Instant completedAt, int committedItems, int committedStoryPoints,
+                                     int completedItems, int completedStoryPoints,
+                                     int addedItems, int addedStoryPoints,
+                                     int removedItems, int removedStoryPoints) {}
+    public record VelocityView(Long projectId, String projectName, String metric,
+                               double averageCommitted, double averageCompleted,
+                               int sprintCount, List<VelocitySprintView> sprints) {}
+    public record ReportIssueView(Long issueId, String summary, int issueType, String typeLabel,
+                                  int status, String statusLabel, Integer storyPoints, String assignee,
+                                  boolean completed) {}
+    public record SprintReportView(Long sprintId, String sprintName, String sprintStatus,
+                                   LocalDate startDate, LocalDate endDate,
+                                   int committedItems, int committedStoryPoints,
+                                   int completedItems, int completedStoryPoints,
+                                   int notCompletedItems, int notCompletedStoryPoints,
+                                   List<ReportIssueView> completedIssues,
+                                   List<ReportIssueView> notCompletedIssues,
+                                   List<ReportIssueView> addedDuringSprint,
+                                   List<ReportIssueView> removedDuringSprint,
+                                   List<ReportIssueView> committedIssues,
+                                   boolean historicalOnly) {}
+    public record EpicProgressView(Long epicId, String summary, int status, String statusLabel,
+                                   int totalIssues, int completedIssues, int totalStoryPoints,
+                                   int completedStoryPoints, double percentComplete,
+                                   LocalDate startDate, LocalDate targetDate) {}
+    public record ReleaseProgressView(String version, boolean released, boolean obsolete,
+                                      int totalIssues, int completedIssues, int totalStoryPoints,
+                                      int completedStoryPoints, double percentComplete) {}
+    public record WorkloadRow(Long userId, String name, int assignedItems, int openItems,
+                              int inProgressItems, int doneItems, int storyPoints,
+                              int doneStoryPoints, int completedInRange, int reopenedInRange) {}
+    public record DeveloperWorkloadView(Long projectId, LocalDate from, LocalDate to, List<WorkloadRow> rows) {}
+    public record SprintComparisonRow(Long sprintId, String sprintName, LocalDate startDate, LocalDate endDate,
+                                      int committedItems, int committedStoryPoints, int completedItems,
+                                      int completedStoryPoints, int addedItems, int removedItems,
+                                      int notCompletedItems, int notCompletedStoryPoints) {}
+    public record SprintComparisonView(Long projectId, List<SprintComparisonRow> sprints) {}
+    public record HistoryDayPoint(LocalDate date, int created, int completed, int reopened,
+                                  int statusChanges, int storyPointChanges, int sprintChanges) {}
+    public record AgileHistoryView(Long projectId, LocalDate from, LocalDate to, int eventCount,
+                                   boolean historicalOnly, List<HistoryDayPoint> days) {}
+    public record ReportsOverviewView(Long projectId, String projectName,
+                                      List<StatusCategoryEntry> statusCategories,
+                                      List<SprintSummaryView> recentSprints,
+                                      SprintBurndownView burndown, VelocityView velocity,
+                                      List<EpicProgressView> epics, List<ReleaseProgressView> releases,
+                                      DeveloperWorkloadView workload, AgileHistoryView history) {}
 }

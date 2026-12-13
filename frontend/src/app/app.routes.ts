@@ -28,6 +28,7 @@ export const routes: Routes = [
       { path: 'agile/sprints/:id', canActivate: [scrumGuard], loadComponent: () => import('./agile/sprint-dashboard.component').then(m => m.SprintDashboardComponent) },
       { path: 'agile/scrum-board', canActivate: [scrumGuard], loadComponent: () => import('./agile/scrum-board.component').then(m => m.ScrumBoardComponent) },
       { path: 'agile/kanban-board', canActivate: [kanbanGuard], loadComponent: () => import('./agile/kanban-board.component').then(m => m.KanbanBoardComponent) },
+      { path: 'agile/reports', canActivate: [agileGuard], loadComponent: () => import('./agile/reports.component').then(m => m.AgileReportsComponent) },
       { path: 'projects', loadComponent: () => import('./pages/projects.component').then(m => m.ProjectsComponent) },
       { path: 'users', canActivate: [adminGuard], loadComponent: () => import('./pages/users.component').then(m => m.UsersComponent) },
       { path: 'custom-fields', canActivate: [developerOrAdminGuard], loadComponent: () => import('./pages/custom-fields.component').then(m => m.CustomFieldsComponent) },

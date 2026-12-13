@@ -17,6 +17,9 @@ public interface SprintIssueRepository extends JpaRepository<SprintIssue, Long> 
 
     Optional<SprintIssue> findBySprintIdAndIssueId(Long sprintId, Long issueId);
 
+    @EntityGraph(attributePaths = {"sprint", "issue", "issue.project", "issue.reporter", "issue.handler", "issue.category"})
+    List<SprintIssue> findByIssueId(Long issueId);
+
     boolean existsBySprintIdAndIssueId(Long sprintId, Long issueId);
 
     @EntityGraph(attributePaths = {"sprint"})

@@ -17,6 +17,14 @@ spring:
     properties:
       hibernate:
         format_sql: false
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    # The database already existed before migrations were introduced: baseline it at 0 so
+    # V1 (the Phase 10 reporting ledger) is applied to existing installations. A brand-new
+    # database runs V1 immediately and Hibernate creates the remaining tables afterwards.
+    baseline-on-migrate: true
+    baseline-version: 0
+    locations: classpath:db/migration
   mail:
     host: ${MAIL_HOST:localhost}
     port: ${MAIL_PORT:25}
@@ -47,6 +55,14 @@ app:
     from: ${MAIL_FROM:mantis@localhost}
   time-tracking:
     enabled: ${TIME_TRACKING_ENABLED:true}            # developers can log time on notes, managers get the time report
+  # Phase 10: Agile reports. Status ids are mapped to workflow-independent categories so a
+  # Phase 11 custom status only needs a new mapping entry (no report code change).
+  reports:
+    timezone: ${REPORTS_TIMEZONE:UTC}                 # sprint day boundaries are evaluated in this zone
+    default-history-days: ${REPORTS_DEFAULT_HISTORY_DAYS:365}
+    max-history-days: ${REPORTS_MAX_HISTORY_DAYS:1825}
+    max-chart-points: ${REPORTS_MAX_CHART_POINTS:60}
+    status-categories: {}                             # optional: {10: TO_DO, 20: IN_PROGRESS, 80: DONE}
   # Commercial edition (phase 7.2). Features and allowed project methodologies are derived from this value.
   # BASIC = issue tracking, ADVANCED = + Scrum, PREMIUM = + Kanban and advanced capabilities.
   subscription:

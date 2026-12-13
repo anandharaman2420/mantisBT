@@ -10,6 +10,8 @@ public interface SprintRepository extends JpaRepository<Sprint, Long> {
     List<Sprint> findByProjectIdOrderByCreatedAtDescIdDesc(Long projectId);
     List<Sprint> findByProjectIdAndStatusOrderByCreatedAtDescIdDesc(Long projectId, SprintStatus status);
     Optional<Sprint> findFirstByProjectIdAndStatus(Long projectId, SprintStatus status);
+    Optional<Sprint> findFirstByProjectIdAndNameIgnoreCaseOrderByIdAsc(Long projectId, String name);
+    Optional<Sprint> findFirstByNameIgnoreCaseOrderByIdAsc(String name);
     boolean existsByProjectIdAndStatus(Long projectId, SprintStatus status);
     void deleteByProjectId(Long projectId);
 }
