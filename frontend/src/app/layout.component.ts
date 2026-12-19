@@ -1,5 +1,7 @@
-import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter } from 'rxjs/operators';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from './core/auth.service';
 import { FeatureService } from './core/feature.service';
@@ -44,134 +46,158 @@ import { IconComponent } from './shared/icon.component';
         <!-- WORKSPACE Group -->
         <div class="nav-group">
           @if (!collapsed() || isMobile()) {
-            <div class="group-title">WORKSPACE</div>
+            <button type="button" class="group-toggle" [attr.aria-expanded]="isGroupOpen('workspace')" (click)="toggleGroup('workspace')">
+              <span class="group-title">WORKSPACE</span>
+              <app-icon [name]="isGroupOpen('workspace') ? 'chevron-down' : 'chevron-right'" size="13" />
+            </button>
           }
-          <div class="nav-items">
-            <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{exact:true}" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Dashboard' : null">
-              <span class="item-icon"><app-icon name="layout-dashboard" size="18" /></span>
-              @if (!collapsed() || isMobile()) { <span class="item-label">Dashboard</span> }
-            </a>
-            <a routerLink="/my-view" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'My Issues' : null">
-              <span class="item-icon"><app-icon name="user-check" size="18" /></span>
-              @if (!collapsed() || isMobile()) { <span class="item-label">My Issues</span> }
-            </a>
-            <a routerLink="/issues" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'All Issues' : null">
-              <span class="item-icon"><app-icon name="bug" size="18" /></span>
-              @if (!collapsed() || isMobile()) { <span class="item-label">All Issues</span> }
-            </a>
-            <a routerLink="/report" routerLinkActive="active" class="nav-item nav-item-highlight" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Report Issue' : null">
-              <span class="item-icon"><app-icon name="plus-circle" size="18" /></span>
-              @if (!collapsed() || isMobile()) { <span class="item-label">Report Issue</span> }
-            </a>
-          </div>
+          @if (collapsed() && !isMobile() || isGroupOpen('workspace')) {
+            <div class="nav-items">
+              <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{exact:true}" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Dashboard' : null">
+                <span class="item-icon"><app-icon name="layout-dashboard" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">Dashboard</span> }
+              </a>
+              <a routerLink="/my-view" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'My Issues' : null">
+                <span class="item-icon"><app-icon name="user-check" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">My Issues</span> }
+              </a>
+              <a routerLink="/issues" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'All Issues' : null">
+                <span class="item-icon"><app-icon name="bug" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">All Issues</span> }
+              </a>
+              <a routerLink="/report" routerLinkActive="active" class="nav-item nav-item-highlight" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Report Issue' : null">
+                <span class="item-icon"><app-icon name="plus-circle" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">Report Issue</span> }
+              </a>
+            </div>
+          }
         </div>
 
         <!-- AGILE Group: only for editions/projects that include Agile -->
         @if (features.isAgile()) {
           <div class="nav-group">
             @if (!collapsed() || isMobile()) {
-              <div class="group-title">AGILE</div>
+              <button type="button" class="group-toggle" [attr.aria-expanded]="isGroupOpen('agile')" (click)="toggleGroup('agile')">
+                <span class="group-title">AGILE</span>
+                <app-icon [name]="isGroupOpen('agile') ? 'chevron-down' : 'chevron-right'" size="13" />
+              </button>
             }
-            <div class="nav-items">
-              <a routerLink="/agile" routerLinkActive="active" [routerLinkActiveOptions]="{exact:true}" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Agile Dashboard' : null">
-                <span class="item-icon"><app-icon name="folder-kanban" size="18" /></span>
-                @if (!collapsed() || isMobile()) { <span class="item-label">Agile Dashboard</span> }
-              </a>
-              <a routerLink="/agile/epics" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Epics' : null">
-                <span class="item-icon"><app-icon name="map" size="18" /></span>
-                @if (!collapsed() || isMobile()) { <span class="item-label">Epics</span> }
-              </a>
-              <a routerLink="/agile/stories" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'User Stories' : null">
-                <span class="item-icon"><app-icon name="tag" size="18" /></span>
-                @if (!collapsed() || isMobile()) { <span class="item-label">User Stories</span> }
-              </a>
-              <a routerLink="/agile/tasks" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Tasks' : null">
-                <span class="item-icon"><app-icon name="check-circle" size="18" /></span>
-                @if (!collapsed() || isMobile()) { <span class="item-label">Tasks</span> }
-              </a>
-              <a routerLink="/agile/hierarchy" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Issue Hierarchy' : null">
-                <span class="item-icon"><app-icon name="git-pull-request" size="18" /></span>
-                @if (!collapsed() || isMobile()) { <span class="item-label">Issue Hierarchy</span> }
-              </a>
-              @if (features.isScrum()) {
-                <a routerLink="/agile/backlog" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Product Backlog' : null">
-                  <span class="item-icon"><app-icon name="sliders" size="18" /></span>
-                  @if (!collapsed() || isMobile()) { <span class="item-label">Product Backlog</span> }
-                </a>
-                <a routerLink="/agile/sprints" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Sprints' : null">
-                  <span class="item-icon"><app-icon name="clock" size="18" /></span>
-                  @if (!collapsed() || isMobile()) { <span class="item-label">Sprints</span> }
-                </a>
-                <a routerLink="/agile/scrum-board" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Scrum Board' : null">
+            @if (collapsed() && !isMobile() || isGroupOpen('agile')) {
+              <div class="nav-items">
+                <a routerLink="/agile" routerLinkActive="active" [routerLinkActiveOptions]="{exact:true}" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Agile Overview' : null">
                   <span class="item-icon"><app-icon name="folder-kanban" size="18" /></span>
-                  @if (!collapsed() || isMobile()) { <span class="item-label">Scrum Board</span> }
+                  @if (!collapsed() || isMobile()) { <span class="item-label">Agile Overview</span> }
                 </a>
-              }
-              @if (features.isKanban()) {
-                <a routerLink="/agile/kanban-board" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Kanban Board' : null">
-                  <span class="item-icon"><app-icon name="folder-kanban" size="18" /></span>
-                  @if (!collapsed() || isMobile()) { <span class="item-label">Kanban Board</span> }
+                <a routerLink="/agile/epics" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Epics' : null">
+                  <span class="item-icon"><app-icon name="map" size="18" /></span>
+                  @if (!collapsed() || isMobile()) { <span class="item-label">Epics</span> }
                 </a>
-              }
-              <a routerLink="/agile/reports" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Reports & Analytics' : null">
-                <span class="item-icon"><app-icon name="bar-chart-2" size="18" /></span>
-                @if (!collapsed() || isMobile()) { <span class="item-label">Reports & Analytics</span> }
-              </a>
-            </div>
+                <a routerLink="/agile/stories" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'User Stories' : null">
+                  <span class="item-icon"><app-icon name="tag" size="18" /></span>
+                  @if (!collapsed() || isMobile()) { <span class="item-label">User Stories</span> }
+                </a>
+                <a routerLink="/agile/tasks" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Tasks' : null">
+                  <span class="item-icon"><app-icon name="check-circle" size="18" /></span>
+                  @if (!collapsed() || isMobile()) { <span class="item-label">Tasks</span> }
+                </a>
+                <a routerLink="/agile/hierarchy" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Issue Hierarchy' : null">
+                  <span class="item-icon"><app-icon name="git-pull-request" size="18" /></span>
+                  @if (!collapsed() || isMobile()) { <span class="item-label">Issue Hierarchy</span> }
+                </a>
+                @if (features.isScrum()) {
+                  <a routerLink="/agile/backlog" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Product Backlog' : null">
+                    <span class="item-icon"><app-icon name="sliders" size="18" /></span>
+                    @if (!collapsed() || isMobile()) { <span class="item-label">Product Backlog</span> }
+                  </a>
+                  <a routerLink="/agile/sprints" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Sprints' : null">
+                    <span class="item-icon"><app-icon name="clock" size="18" /></span>
+                    @if (!collapsed() || isMobile()) { <span class="item-label">Sprints</span> }
+                  </a>
+                  <a routerLink="/agile/scrum-board" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Scrum Board' : null">
+                    <span class="item-icon"><app-icon name="folder-kanban" size="18" /></span>
+                    @if (!collapsed() || isMobile()) { <span class="item-label">Scrum Board</span> }
+                  </a>
+                }
+                @if (features.isKanban()) {
+                  <a routerLink="/agile/kanban-board" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Kanban Board' : null">
+                    <span class="item-icon"><app-icon name="folder-kanban" size="18" /></span>
+                    @if (!collapsed() || isMobile()) { <span class="item-label">Kanban Board</span> }
+                  </a>
+                }
+                <a routerLink="/agile/reports" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Reports & Analytics' : null">
+                  <span class="item-icon"><app-icon name="bar-chart-2" size="18" /></span>
+                  @if (!collapsed() || isMobile()) { <span class="item-label">Reports & Analytics</span> }
+                </a>
+              </div>
+            }
           </div>
         }
 
         <!-- PROJECT Group -->
         <div class="nav-group">
           @if (!collapsed() || isMobile()) {
-            <div class="group-title">PROJECT</div>
+            <button type="button" class="group-toggle" [attr.aria-expanded]="isGroupOpen('project')" (click)="toggleGroup('project')">
+              <span class="group-title">PROJECT</span>
+              <app-icon [name]="isGroupOpen('project') ? 'chevron-down' : 'chevron-right'" size="13" />
+            </button>
           }
-          <div class="nav-items">
-            <a routerLink="/projects" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Projects' : null">
-              <span class="item-icon"><app-icon name="folder-kanban" size="18" /></span>
-              @if (!collapsed() || isMobile()) { <span class="item-label">Projects</span> }
-            </a>
-            <a routerLink="/summary" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Project Overview' : null">
-              <span class="item-icon"><app-icon name="bar-chart-2" size="18" /></span>
-              @if (!collapsed() || isMobile()) { <span class="item-label">Overview & Summary</span> }
-            </a>
-            <a routerLink="/roadmap" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Roadmap' : null">
-              <span class="item-icon"><app-icon name="map" size="18" /></span>
-              @if (!collapsed() || isMobile()) { <span class="item-label">Roadmap</span> }
-            </a>
-            <a routerLink="/changelog" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Changelog' : null">
-              <span class="item-icon"><app-icon name="git-pull-request" size="18" /></span>
-              @if (!collapsed() || isMobile()) { <span class="item-label">Changelog</span> }
-            </a>
-          </div>
+          @if (collapsed() && !isMobile() || isGroupOpen('project')) {
+            <div class="nav-items">
+              <a routerLink="/projects" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Projects' : null">
+                <span class="item-icon"><app-icon name="folder-kanban" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">Projects</span> }
+              </a>
+              <a routerLink="/summary" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Project Overview' : null">
+                <span class="item-icon"><app-icon name="bar-chart-2" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">Overview & Summary</span> }
+              </a>
+              <a routerLink="/roadmap" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Roadmap' : null">
+                <span class="item-icon"><app-icon name="map" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">Roadmap</span> }
+              </a>
+              <a routerLink="/changelog" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Changelog' : null">
+                <span class="item-icon"><app-icon name="git-pull-request" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">Changelog</span> }
+              </a>
+              <a routerLink="/import-export" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Import / Export' : null">
+                <span class="item-icon"><app-icon name="upload" size="18" /></span>
+                @if (!collapsed() || isMobile()) { <span class="item-label">Import / Export</span> }
+              </a>
+            </div>
+          }
         </div>
 
         <!-- MANAGEMENT Group -->
         @if (auth.isAdmin() || (auth.user()?.accessLevel ?? 0) >= 55 || (auth.config().timeTracking && auth.isManager())) {
           <div class="nav-group">
             @if (!collapsed() || isMobile()) {
-              <div class="group-title">MANAGEMENT</div>
+              <button type="button" class="group-toggle" [attr.aria-expanded]="isGroupOpen('management')" (click)="toggleGroup('management')">
+                <span class="group-title">MANAGEMENT</span>
+                <app-icon [name]="isGroupOpen('management') ? 'chevron-down' : 'chevron-right'" size="13" />
+              </button>
             }
-            <div class="nav-items">
-              @if (auth.isAdmin()) {
-                <a routerLink="/users" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Users' : null">
-                  <span class="item-icon"><app-icon name="users" size="18" /></span>
-                  @if (!collapsed() || isMobile()) { <span class="item-label">Users</span> }
-                </a>
-              }
-              @if (auth.isAdmin() || (auth.user()?.accessLevel ?? 0) >= 55) {
-                <a routerLink="/custom-fields" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Custom Fields' : null">
-                  <span class="item-icon"><app-icon name="sliders" size="18" /></span>
-                  @if (!collapsed() || isMobile()) { <span class="item-label">Custom Fields</span> }
-                </a>
-              }
-              @if (auth.config().timeTracking && auth.isManager()) {
-                <a routerLink="/time-report" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Time Report' : null">
-                  <span class="item-icon"><app-icon name="clock" size="18" /></span>
-                  @if (!collapsed() || isMobile()) { <span class="item-label">Time Report</span> }
-                </a>
-              }
-            </div>
+            @if (collapsed() && !isMobile() || isGroupOpen('management')) {
+              <div class="nav-items">
+                @if (auth.isAdmin()) {
+                  <a routerLink="/users" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Users' : null">
+                    <span class="item-icon"><app-icon name="users" size="18" /></span>
+                    @if (!collapsed() || isMobile()) { <span class="item-label">Users</span> }
+                  </a>
+                }
+                @if (auth.isAdmin() || (auth.user()?.accessLevel ?? 0) >= 55) {
+                  <a routerLink="/custom-fields" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Field Definitions' : null">
+                    <span class="item-icon"><app-icon name="sliders" size="18" /></span>
+                    @if (!collapsed() || isMobile()) { <span class="item-label">Field Definitions</span> }
+                  </a>
+                }
+                @if (auth.config().timeTracking && auth.isManager()) {
+                  <a routerLink="/time-report" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Time Report' : null">
+                    <span class="item-icon"><app-icon name="clock" size="18" /></span>
+                    @if (!collapsed() || isMobile()) { <span class="item-label">Time Report</span> }
+                  </a>
+                }
+              </div>
+            }
           </div>
         }
 
@@ -231,6 +257,11 @@ import { IconComponent } from './shared/icon.component';
               (keyup.enter)="onSearch()" />
           </div>
 
+          <!-- Compact Mobile Search Trigger -->
+          <button class="icon-btn mobile-search-btn" (click)="toggleMobileSearch()" [attr.aria-expanded]="mobileSearchOpen()" title="Search issues">
+            <app-icon name="search" size="18" />
+          </button>
+
           <!-- Theme Toggle -->
           <button class="icon-btn theme-toggle" (click)="toggleTheme()" [title]="isDark() ? 'Switch to light mode' : 'Switch to dark mode'">
             <app-icon [name]="isDark() ? 'sun' : 'moon'" size="18" />
@@ -268,6 +299,21 @@ import { IconComponent } from './shared/icon.component';
 
         </div>
       </header>
+
+      @if (mobileSearchOpen() && isMobile()) {
+        <div class="mobile-search-bar">
+          <div class="search-box mobile-search-input">
+            <app-icon name="search" size="15" extraClass="search-icon" />
+            <input
+              type="text"
+              placeholder="Search issues by ID or keyword..."
+              [(ngModel)]="searchQuery"
+              (keyup.enter)="onSearch(); mobileSearchOpen.set(false)" />
+          </div>
+          <button class="small primary" (click)="onSearch(); mobileSearchOpen.set(false)">Go</button>
+          <button class="icon-btn" (click)="mobileSearchOpen.set(false)" title="Close search"><app-icon name="x" size="16" /></button>
+        </div>
+      }
 
       <!-- Main Router Outlet Page View -->
       <main class="page-content" (click)="onPageClick()">
@@ -382,12 +428,29 @@ import { IconComponent } from './shared/icon.component';
       gap: 4px;
     }
 
+    .group-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 10px;
+      border: none;
+      background: transparent;
+      box-shadow: none;
+      color: var(--text-subtle);
+      border-radius: var(--radius-sm);
+    }
+
+    .group-toggle:hover {
+      background: var(--bg-hover);
+      color: var(--text-main);
+    }
+
     .group-title {
       font-size: 11px;
       font-weight: 600;
-      color: var(--text-subtle);
+      color: inherit;
       letter-spacing: 0.08em;
-      padding: 0 10px 4px;
       text-transform: uppercase;
     }
 
@@ -510,7 +573,55 @@ import { IconComponent } from './shared/icon.component';
     .header-left {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 12px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .header-breadcrumb {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .crumb-current {
+      font-weight: 600;
+      color: var(--text-main);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .mobile-search-btn {
+      display: none;
+    }
+
+    .mobile-search-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .mobile-search-input {
+      flex: 1;
+      display: flex !important;
+    }
+
+    .mobile-search-input input {
+      width: 100% !important;
     }
 
     .icon-btn {
@@ -743,6 +854,25 @@ import { IconComponent } from './shared/icon.component';
     }
 
     /* Responsive Behaviors */
+    @media (max-width: 1024px) {
+      .top-header {
+        padding: 0 16px;
+      }
+      .page-content {
+        padding: 18px;
+      }
+      .search-box input {
+        width: 160px;
+      }
+      .search-box input:focus {
+        width: 200px;
+      }
+      .project-selector {
+        min-width: 140px;
+        max-width: 180px;
+      }
+    }
+
     @media (max-width: 900px) {
       .sidebar {
         transform: translateX(-100%);
@@ -757,14 +887,39 @@ import { IconComponent } from './shared/icon.component';
       .search-box {
         display: none;
       }
+      .mobile-search-btn {
+        display: inline-flex;
+      }
       .username-text {
         display: none;
       }
+      .crumb-prefix, .crumb-separator {
+        display: none;
+      }
+      .project-selector {
+        min-width: 0;
+        max-width: 150px;
+      }
       .top-header {
-        padding: 0 16px;
+        padding: 0 12px;
       }
       .page-content {
-        padding: 16px;
+        padding: 14px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .project-selector {
+        max-width: 118px;
+        font-size: 12px;
+        padding-left: 28px;
+        padding-right: 18px;
+      }
+      .header-right {
+        gap: 6px;
+      }
+      .page-content {
+        padding: 12px;
       }
     }
   `]
@@ -773,12 +928,16 @@ export class LayoutComponent implements OnInit {
   auth = inject(AuthService);
   features = inject(FeatureService);
   private router = inject(Router);
+  private destroyRef = inject(DestroyRef);
 
   collapsed = signal<boolean>(false);
   mobileOpen = signal<boolean>(false);
   isMobile = signal<boolean>(false);
   isDark = signal<boolean>(false);
   userMenuOpen = signal<boolean>(false);
+  mobileSearchOpen = signal<boolean>(false);
+  currentUrl = signal<string>(this.router.url);
+  collapsedGroups = signal<Record<string, boolean>>({});
   searchQuery = '';
 
   userInitials = computed(() => {
@@ -793,15 +952,19 @@ export class LayoutComponent implements OnInit {
   });
 
   currentSection = computed(() => {
-    const url = this.router.url;
+    const url = this.currentUrl();
     if (url === '/' || url === '') return 'Dashboard';
     if (url.startsWith('/my-view')) return 'My Issues';
     if (url.startsWith('/agile/hierarchy')) return 'Issue Hierarchy';
+    if (url.startsWith('/agile/backlog')) return 'Product Backlog';
+    if (url.startsWith('/agile/sprints')) return 'Sprints';
+    if (url.startsWith('/agile/scrum-board')) return 'Scrum Board';
+    if (url.startsWith('/agile/kanban-board')) return 'Kanban Board';
     if (url.startsWith('/agile/reports')) return 'Reports & Analytics';
     if (url.startsWith('/agile/epics')) return 'Epic Management';
     if (url.startsWith('/agile/stories')) return 'User Story Management';
     if (url.startsWith('/agile/tasks')) return 'Task Management';
-    if (url.startsWith('/agile')) return 'Agile Dashboard';
+    if (url.startsWith('/agile')) return 'Agile Overview';
     if (url.startsWith('/issues')) return 'Issue Management';
     if (url.startsWith('/report')) return 'Report Issue';
     if (url.startsWith('/projects')) return 'Projects';
@@ -809,7 +972,13 @@ export class LayoutComponent implements OnInit {
     if (url.startsWith('/roadmap')) return 'Roadmap';
     if (url.startsWith('/changelog')) return 'Changelog';
     if (url.startsWith('/users')) return 'User Management';
-    if (url.startsWith('/custom-fields')) return 'Custom Fields';
+    if (url.startsWith('/custom-fields')) return 'Field Definitions';
+    if (url.startsWith('/dashboards')) return 'Custom Dashboards';
+    if (url.startsWith('/bug-aging')) return 'Bug Aging';
+    if (url.startsWith('/import-export')) return 'Import / Export';
+    if (url.startsWith('/project-config')) return 'Project Settings';
+    if (url.startsWith('/board-config')) return 'Board Columns';
+    if (url.startsWith('/custom-field-rules')) return 'Field Rules';
     if (url.startsWith('/time-report')) return 'Time Tracking';
     if (url.startsWith('/account')) return 'Account Settings';
     return 'MantisBT';
@@ -817,11 +986,18 @@ export class LayoutComponent implements OnInit {
 
   ngOnInit() {
     this.checkScreenSize();
+    this.router.events
+      .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd), takeUntilDestroyed(this.destroyRef))
+      .subscribe(e => this.currentUrl.set(e.urlAfterRedirects));
     // Restore collapsed preference
     const savedCollapsed = localStorage.getItem('mantis.sidebar.collapsed');
     if (savedCollapsed !== null) {
       this.collapsed.set(savedCollapsed === 'true');
     }
+    try {
+      const savedGroups = localStorage.getItem('mantis.sidebar.groups');
+      if (savedGroups) this.collapsedGroups.set(JSON.parse(savedGroups));
+    } catch {}
     // Restore theme preference
     const savedTheme = localStorage.getItem('mantis.theme');
     if (savedTheme === 'dark') {
@@ -833,6 +1009,29 @@ export class LayoutComponent implements OnInit {
   @HostListener('window:resize')
   onResize() {
     this.checkScreenSize();
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape() {
+    this.mobileOpen.set(false);
+    this.userMenuOpen.set(false);
+    this.mobileSearchOpen.set(false);
+  }
+
+  isGroupOpen(group: string): boolean {
+    return !this.collapsedGroups()[group];
+  }
+
+  toggleGroup(group: string) {
+    this.collapsedGroups.update(cur => {
+      const next = { ...cur, [group]: !cur[group] };
+      localStorage.setItem('mantis.sidebar.groups', JSON.stringify(next));
+      return next;
+    });
+  }
+
+  toggleMobileSearch() {
+    this.mobileSearchOpen.update(v => !v);
   }
 
   private checkScreenSize() {

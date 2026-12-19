@@ -4,6 +4,7 @@ import jakarta.validation.constraints.*;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /** All request / response shapes of the REST API. */
 public final class Dtos {
@@ -118,12 +119,33 @@ public final class Dtos {
                                   String validRegexp, int accessLevelR, int accessLevelRw, int lengthMin, int lengthMax,
                                   boolean requireReport, boolean requireUpdate, boolean displayReport,
                                   boolean displayUpdate, boolean displayResolved, boolean displayClosed, boolean filterBy,
-                                  List<Long> projectIds) {}
+                                  List<Long> projectIds, String description) {
+        public CustomFieldView(Long id, String name, int type, String possibleValues, String defaultValue,
+                               String validRegexp, int accessLevelR, int accessLevelRw, int lengthMin, int lengthMax,
+                               boolean requireReport, boolean requireUpdate, boolean displayReport,
+                               boolean displayUpdate, boolean displayResolved, boolean displayClosed, boolean filterBy,
+                               List<Long> projectIds) {
+            this(id, name, type, possibleValues, defaultValue, validRegexp, accessLevelR, accessLevelRw, lengthMin,
+                    lengthMax, requireReport, requireUpdate, displayReport, displayUpdate, displayResolved,
+                    displayClosed, filterBy, projectIds, "");
+        }
+    }
     public record CustomFieldForm(@NotBlank @Size(max = 64) String name, Integer type, String possibleValues,
                                   String defaultValue, String validRegexp, Integer accessLevelR, Integer accessLevelRw,
                                   Integer lengthMin, Integer lengthMax, Boolean requireReport, Boolean requireUpdate,
                                   Boolean displayReport, Boolean displayUpdate, Boolean displayResolved,
-                                  Boolean displayClosed, Boolean filterBy, List<Long> projectIds) {}
+                                  Boolean displayClosed, Boolean filterBy, List<Long> projectIds,
+                                  @Size(max = 2000) String description) {
+        public CustomFieldForm(String name, Integer type, String possibleValues, String defaultValue, String validRegexp,
+                               Integer accessLevelR, Integer accessLevelRw, Integer lengthMin, Integer lengthMax,
+                               Boolean requireReport, Boolean requireUpdate, Boolean displayReport,
+                               Boolean displayUpdate, Boolean displayResolved, Boolean displayClosed, Boolean filterBy,
+                               List<Long> projectIds) {
+            this(name, type, possibleValues, defaultValue, validRegexp, accessLevelR, accessLevelRw, lengthMin,
+                    lengthMax, requireReport, requireUpdate, displayReport, displayUpdate, displayResolved,
+                    displayClosed, filterBy, projectIds, null);
+        }
+    }
     public record FieldLinkForm(@NotNull Long fieldId, Integer sequence) {}
     /** one custom field of one issue (or of the report form): definition + current value */
     public record IssueFieldValue(Long fieldId, String name, int type, String value, List<String> options,
@@ -170,11 +192,51 @@ public final class Dtos {
     public record SummaryView(long total, List<CountEntry> byStatus, List<CountEntry> byPriority,
                               List<CountEntry> bySeverity, long unassigned, long open) {}
 
+    /** A safe allow-listed query condition (AND/OR joined with the previous condition). */
+    public record QueryCondition(String field, String operator, String value, String join) {}
+
+    /**
+     * Phase 11 advanced filter criteria. Legacy saved filters (only the first 12 fields) still
+     * deserialize because Jackson fills missing components with null. All new fields are optional.
+     */
     public record FilterCriteria(Long projectId, List<Integer> status, Long handlerId, Long reporterId,
                                  Integer priority, Integer severity, Long categoryId, String q,
-                                 Boolean hideClosed, String tag, String sortBy, String dir) {}
+                                 Boolean hideClosed, String tag, String sortBy, String dir,
+                                 List<Integer> issueTypes, List<String> statusCategories,
+                                 Long epicId, Long parentIssueId, Long sprintId, String release,
+                                 List<Long> assigneeIds, List<Long> reporterIds,
+                                 List<Integer> priorities, List<Integer> severities,
+                                 Map<String, String> customFields,
+                                 Instant createdFrom, Instant createdTo,
+                                 Instant updatedFrom, Instant updatedTo,
+                                 Instant resolvedFrom, Instant resolvedTo,
+                                 Instant dueFrom, Instant dueTo,
+                                 Instant lastStatusChangeFrom, Instant lastStatusChangeTo,
+                                 Integer ageMinDays, Integer ageMaxDays, String ageReference,
+                                 Integer storyPointsMin, Integer storyPointsMax,
+                                 List<String> labels,
+                                 List<QueryCondition> conditions,
+                                 List<String> columns,
+                                 Integer issueType, String advanced) {
+        /** Backwards compatible constructor for the phase 2-10 saved filter format. */
+        public FilterCriteria(Long projectId, List<Integer> status, Long handlerId, Long reporterId,
+                              Integer priority, Integer severity, Long categoryId, String q,
+                              Boolean hideClosed, String tag, String sortBy, String dir) {
+            this(projectId, status, handlerId, reporterId, priority, severity, categoryId, q, hideClosed,
+                    tag, sortBy, dir,
+                    null, null, null, null, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null, null);
+        }
+    }
     public record SavedFilterView(Long id, String name, Long projectId, String projectName,
-                                  UserRef user, boolean isPublic, FilterCriteria criteria) {}
+                                  UserRef user, boolean isPublic, FilterCriteria criteria,
+                                  boolean editable, boolean shared) {
+        public SavedFilterView(Long id, String name, Long projectId, String projectName,
+                               UserRef user, boolean isPublic, FilterCriteria criteria) {
+            this(id, name, projectId, projectName, user, isPublic, criteria, true, false);
+        }
+    }
     public record SavedFilterForm(@NotBlank @Size(max = 64) String name, @Positive Long projectId,
                                   Boolean isPublic, FilterCriteria criteria) {}
 
@@ -213,7 +275,14 @@ public final class Dtos {
                                       List<SprintHistoryView> history) {}
 
     // ---- Phase 9: Scrum & Kanban Boards
-    public record BoardColumnView(int status, String label, int count, Integer wipLimit) {}
+    public record BoardColumnView(int status, String label, int count, Integer wipLimit,
+                                  Long columnId, String name, List<Integer> statusIds,
+                                  String statusCategory, boolean hidden, List<String> cardFields) {
+        /** Keeps the phase 9 constructor / JSON shape working for callers that do not configure columns. */
+        public BoardColumnView(int status, String label, int count, Integer wipLimit) {
+            this(status, label, count, wipLimit, null, label, List.of(status), null, false, List.of());
+        }
+    }
     public record ScrumBoardView(Long projectId, String projectName, SprintSummaryView activeSprint,
                                  List<BoardColumnView> columns, List<BacklogItemView> items) {}
     public record KanbanBoardView(Long projectId, String projectName,
@@ -278,4 +347,111 @@ public final class Dtos {
                                       SprintBurndownView burndown, VelocityView velocity,
                                       List<EpicProgressView> epics, List<ReleaseProgressView> releases,
                                       DeveloperWorkloadView workload, AgileHistoryView history) {}
+
+    // ================================================================ Phase 11
+
+    // ---- project configuration
+    public record ProjectConfigView(Long projectId, Map<String, Object> board, Map<String, Object> filter,
+                                    Map<String, Object> customFields, Map<String, Object> bugAging,
+                                    Map<String, Object> audit, Map<String, Object> dashboardDefaults,
+                                    Map<String, Object> importExport, Map<String, Object> statusCategories,
+                                    Map<String, Object> reportVisibility, Instant updatedAt, UserRef updatedBy) {}
+    public record ProjectConfigSectionForm(Map<String, Object> config) {}
+    public record ProjectConfigHistoryView(Long id, String section, String oldValue, String newValue,
+                                           UserRef changedBy, Instant changedAt) {}
+
+    // ---- board configuration
+    public record BoardColumnConfig(Long id, String name, int position, List<Integer> statusIds,
+                                    String statusCategory, Integer wipLimit, boolean hidden,
+                                    Map<String, Object> filter, List<String> cardFields) {}
+    public record BoardConfigView(Long projectId, String boardType, List<BoardColumnConfig> columns) {}
+    public record BoardConfigForm(String boardType, List<BoardColumnForm> columns) {}
+    public record BoardColumnForm(Long id, String name, Integer position, List<Integer> statusIds,
+                                  String statusCategory, Integer wipLimit, Boolean hidden,
+                                  Map<String, Object> filter, List<String> cardFields) {}
+
+    // ---- bug aging
+    public record BugAgingConfig(Integer warningDays, Integer highDays, Integer criticalDays,
+                                 String reference, List<Integer> issueTypes, List<Integer> priorities,
+                                 List<String> statusCategories, Boolean includeReopened) {
+        public static BugAgingConfig defaults() {
+            return new BugAgingConfig(8, 15, 31, "CREATED", List.of(10), List.of(40, 50, 60),
+                    List.of("TO_DO", "IN_PROGRESS"), true);
+        }
+    }
+    public record BugAgingItem(Long issueId, String summary, int issueType, String typeLabel,
+                               int status, String statusLabel, int priority, String priorityLabel,
+                               String assignee, int ageDays, String level, LocalDate dueDate,
+                               Instant referenceDate) {}
+    public record BugAgingReport(Long projectId, BugAgingConfig config, int total,
+                                 Map<String, Long> byLevel, List<BugAgingItem> items,
+                                 int page, int size) {}
+
+    // ---- issue audit columns
+    public record IssueAuditView(Long issueId, Map<String, Instant> timestamps, Map<String, String> users) {}
+    public record AuditColumnConfig(List<String> columns) {}
+
+    // ---- custom field configuration & hierarchy
+    public record CustomFieldRuleView(Long id, Long fieldId, int issueType, boolean required,
+                                      boolean visible, boolean editable, int editAccessLevel,
+                                      int sequence, String defaultValue) {}
+    public record CustomFieldRuleForm(Long id, Integer issueType, Boolean required, Boolean visible,
+                                      Boolean editable, Integer editAccessLevel, Integer sequence,
+                                      String defaultValue) {}
+    public record CustomFieldConfigView(Long fieldId, String name, String description, int type,
+                                        String possibleValues, String defaultValue, int accessLevelR,
+                                        int accessLevelRw, boolean filterBy, List<CustomFieldRuleView> rules) {}
+
+    // ---- dashboards
+    public record DashboardView(Long id, Long projectId, String projectName, UserRef owner, String name,
+                                String description, String visibility, int viewAccessLevel,
+                                boolean isDefault, String layoutJson, String templateKey,
+                                Instant createdAt, Instant updatedAt, boolean canEdit, boolean canDelete,
+                                List<DashboardShareView> shares, int widgetCount) {}
+    public record DashboardForm(@NotBlank @Size(max = 128) String name, @Size(max = 2000) String description,
+                                String visibility, Integer viewAccessLevel, Boolean isDefault,
+                                String layoutJson, String templateKey) {}
+    public record DashboardShareView(Long id, UserRef user, int accessLevel, boolean canEdit) {}
+    public record DashboardShareForm(Long userId, Integer accessLevel, Boolean canEdit) {}
+    public record DashboardShareRequest(List<DashboardShareForm> shares) {}
+    public record DashboardWidgetView(Long id, Long dashboardId, String widgetType, String title,
+                                      Object query, String visualization, Object config,
+                                      int position, int width, int height, Integer refreshSeconds) {}
+    public record WidgetForm(String widgetType, String title, Object query, String visualization,
+                             Object config, Integer position, Integer width, Integer height,
+                             Integer refreshSeconds) {}
+    public record DashboardLayoutItem(Long widgetId, Integer position, Integer width, Integer height) {}
+    public record DashboardLayoutForm(List<DashboardLayoutItem> items) {}
+    public record WidgetDataRequest(Object query, String groupBy, String metric, List<String> metrics,
+                                    String visualization, String dateRange, Integer maxRows,
+                                    Integer page, Integer size, String sortBy, String sortDir,
+                                    List<String> columns) {}
+    public record GroupValue(String key, String label, long count, double sum, double avg) {}
+    public record SeriesPoint(String bucket, long created, long resolved, long count, double sum) {}
+    public record WidgetDataResponse(String widgetType, String visualization, long total,
+                                     Object value, List<GroupValue> groups, List<SeriesPoint> series,
+                                     List<IssueSummary> rows, List<String> columns, String warning) {}
+    public record WidgetCatalogItem(String key, String label, String category, String widgetType,
+                                    String visualization, String description,
+                                    Map<String, Object> defaultQuery, Map<String, Object> defaultConfig) {}
+    public record QueryPreviewRequest(FilterCriteria criteria, String groupBy, String metric,
+                                      String dateRange, Integer size) {}
+    public record QueryPreviewResponse(long count, List<GroupValue> groups, List<IssueSummary> sample,
+                                       String warning) {}
+
+    // ---- Excel import / export
+    public record ImportRowIssue(String sheet, int row, String field, String message, String severity,
+                                 String externalKey) {}
+    public record ImportRecordView(String sheet, int row, String externalKey, String action, String title,
+                                   String parentKey, String issueType, List<String> messages) {}
+    public record ImportReport(int totalRows, int valid, int create, int update, int skip, int reject,
+                               Map<String, Integer> byType, List<ImportRowIssue> errors,
+                               List<ImportRowIssue> warnings, List<ImportRecordView> records,
+                               List<String> duplicateKeys, List<String> missingParents,
+                               List<String> assigneeMappings, String templateVersion) {}
+    public record ImportJobView(Long id, Long projectId, String filename, String mode, String status,
+                                int totalRows, int newCount, int updatedCount, int skippedCount,
+                                int failedCount, Instant createdAt, Instant startedAt, Instant finishedAt,
+                                String errorMessage, ImportReport report) {}
+    public record ImportResultView(ImportJobView job, ImportReport report) {}
 }

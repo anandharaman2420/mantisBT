@@ -6,7 +6,7 @@ import { AuthService } from '../core/auth.service';
 import { ApiService } from '../core/api.service';
 import { errMsg } from '../core/auth.interceptor';
 import { fmtMinutes, parseTime } from '../core/time';
-import { AttachmentView, HistoryView, IssueView, NoteView, RelationshipView, UserRef } from '../core/models';
+import { AttachmentView, HistoryView, IssueAuditView, IssueView, NoteView, RelationshipView, UserRef } from '../core/models';
 import { IconComponent } from '../shared/icon.component';
 
 @Component({
@@ -318,6 +318,43 @@ import { IconComponent } from '../shared/icon.component';
                   </tbody>
                 </table>
               </div>
+            }
+          </div>
+
+          <!-- Phase 11 Audit Trail (only real history timestamps/users, never fabricated) -->
+          <div class="panel history-panel audit-panel">
+            <div class="panel-header">
+              <h2>Audit Trail</h2>
+              <button class="small" (click)="toggleAudit()">{{ showAudit ? 'Hide audit' : 'Show audit' }}</button>
+            </div>
+            @if (showAudit) {
+              @if (auditLoading) {
+                <div class="loading-row"><span class="spinner spinner-dark"></span> Loading audit.</div>
+              } @else if (audit) {
+                <div class="audit-grid">
+                  <div>
+                    <h3>Timestamps</h3>
+                    @for (k of auditKeys(audit.timestamps); track k) {
+                      <div class="audit-row">
+                        <span class="audit-label">{{ auditLabel(k) }}</span>
+                        <span>{{ audit.timestamps[k] ? (audit.timestamps[k] | date:'yyyy-MM-dd HH:mm') : 'Not recorded' }}</span>
+                      </div>
+                    }
+                  </div>
+                  <div>
+                    <h3>Users</h3>
+                    @for (k of auditKeys(audit.users); track k) {
+                      <div class="audit-row">
+                        <span class="audit-label">{{ auditLabel(k) }}</span>
+                        <span>{{ audit.users[k] || 'Not recorded' }}</span>
+                      </div>
+                    }
+                  </div>
+                </div>
+                <p class="muted audit-note">Audit values come from real Mantis history events. Missing timestamps are shown as "Not recorded" and are never fabricated.</p>
+              } @else {
+                <div class="muted">No audit data available.</div>
+              }
             }
           </div>
 
@@ -1208,6 +1245,32 @@ import { IconComponent } from '../shared/icon.component';
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
     }
 
+    .audit-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+    }
+    .audit-grid h3 {
+      margin: 0 0 8px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .audit-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 5px 0;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 12px;
+    }
+    .audit-label {
+      color: var(--text-muted);
+    }
+    .audit-note {
+      margin-top: 10px;
+      font-size: 11px;
+    }
+
     @media (max-width: 960px) {
       .issue-layout-grid {
         grid-template-columns: 1fr;
@@ -1235,8 +1298,11 @@ export class IssueViewComponent implements OnInit, OnChanges, OnDestroy {
   files: AttachmentView[] = [];
   rels: RelationshipView[] = [];
   hist: HistoryView[] = [];
+  audit: IssueAuditView | null = null;
+  auditLoading = false;
   handlers: UserRef[] = [];
   showHistory = false;
+  showAudit = false;
   fmt = fmtMinutes;
   timeText = '';
   newNote = '';
@@ -1569,6 +1635,25 @@ export class IssueViewComponent implements OnInit, OnChanges, OnDestroy {
   toggleHistory() {
     this.showHistory = !this.showHistory;
     if (this.showHistory) this.api.history(this.i!.id).subscribe(h => this.hist = h);
+  }
+
+  toggleAudit() {
+    this.showAudit = !this.showAudit;
+    if (this.showAudit && this.i) {
+      this.auditLoading = true;
+      this.api.issueAudit(this.i.id).subscribe({
+        next: a => { this.audit = a; this.auditLoading = false; },
+        error: e => { this.auditLoading = false; this.error = errMsg(e); }
+      });
+    }
+  }
+
+  auditKeys(obj: Record<string, string | null> | null | undefined): string[] {
+    return Object.keys(obj ?? {});
+  }
+
+  auditLabel(key: string): string {
+    return key.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase());
   }
 
   historyField(h: HistoryView): string {

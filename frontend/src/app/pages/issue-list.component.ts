@@ -63,6 +63,13 @@ import { buildSavedFilterForm, canSubmitSavedFilter, restoreFilterCriteria } fro
         </div>
 
         <div class="export-controls">
+          <button type="button" class="small" [class.primary]="filtersExpanded" [attr.aria-expanded]="filtersExpanded" (click)="filtersExpanded = !filtersExpanded">
+            <app-icon name="sliders" size="14" />
+            <span>{{ filtersExpanded ? 'Hide filters' : 'Filters' }}</span>
+            @if (activeFilterCount() > 0) {
+              <span class="filter-count-pill">{{ activeFilterCount() }}</span>
+            }
+          </button>
           <button class="small" (click)="export('csv')" [disabled]="exporting">
             <app-icon name="download" size="14" />
             <span>CSV</span>
@@ -95,6 +102,7 @@ import { buildSavedFilterForm, canSubmitSavedFilter, restoreFilterCriteria } fro
       }
 
       <!-- Advanced search modes -->
+      @if (filtersExpanded) {
       <div class="advanced-search-head">
         <div>
           <strong>Search mode</strong>
@@ -256,6 +264,7 @@ import { buildSavedFilterForm, canSubmitSavedFilter, restoreFilterCriteria } fro
           </div>
         </div>
       </div>
+      }
       }
     </div>
 
@@ -656,6 +665,18 @@ import { buildSavedFilterForm, canSubmitSavedFilter, restoreFilterCriteria } fro
       display: flex;
       gap: 8px;
     }
+
+    .filter-count-pill {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-full);
+      background: var(--primary-light); color: var(--primary-text); font-size: 11px; font-weight: 700;
+    }
+    button.primary .filter-count-pill { background: rgba(255,255,255,.22); color: #fff; }
+    @media (max-width: 900px) {
+      .filter-top-bar { flex-direction: column; align-items: stretch; }
+      .saved-filter-controls, .export-controls { flex-wrap: wrap; }
+      .pagination-footer { flex-direction: column; gap: 10px; align-items: flex-start; }
+    }
   `]
 })
 export class IssueListComponent {
@@ -693,6 +714,7 @@ export class IssueListComponent {
   newFilterName = '';
   exporting = false;
   searchMode: 'basic' | 'builder' | 'jql' = 'basic';
+  filtersExpanded = false;
   advancedQuery = '';
   advancedError = '';
   backendAdvanced = '';
@@ -742,6 +764,20 @@ export class IssueListComponent {
         this.page = 0; this.load();
       });
     });
+  }
+
+  activeFilterCount(): number {
+    let n = 0;
+    if (this.q.trim()) n++;
+    if (this.statuses.length) n++;
+    if (this.priority !== null) n++;
+    if (this.severity !== null) n++;
+    if (this.tag.trim()) n++;
+    if (this.reporterId !== null) n++;
+    if (this.categoryId !== null) n++;
+    if (this.handlerId !== null) n++;
+    if (!this.hideClosed) n++;
+    return n;
   }
 
   loadSavedFilters() {

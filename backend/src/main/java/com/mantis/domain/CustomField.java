@@ -13,6 +13,8 @@ public class CustomField {
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @Column(nullable = false, unique = true, length = 64) private String name;
+    /** Phase 11: human readable description shown in configuration and templates. */
+    @Column(columnDefinition = "text") private String description = "";
     private int type = STRING;
     /** options for enum/list/radio/checkbox/multilist, separated by '|' */
     @Column(name = "possible_values", columnDefinition = "text") private String possibleValues = "";

@@ -6,6 +6,7 @@ import com.mantis.repo.*;
 import com.mantis.security.CurrentUser;
 import com.mantis.service.AccessService;
 import com.mantis.service.CustomFieldService;
+import com.mantis.service.IssueService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
@@ -113,6 +114,7 @@ public class CustomFieldController {
 
     private void apply(CustomField c, CustomFieldForm f) {
         c.setName(f.name().trim());
+        if (f.description() != null) c.setDescription(f.description().trim());
         if (f.type() != null) {
             if (f.type() < 0 || f.type() > 10) throw bad("Invalid field type");
             c.setType(f.type());
@@ -178,9 +180,11 @@ public class CustomFieldController {
 
     // ---------------------------------------------------------------- fields for the "report issue" form
     @GetMapping("/projects/{pid}/custom-fields")
-    public List<IssueFieldValue> forReport(@PathVariable Long pid) {
+    public List<IssueFieldValue> forReport(@PathVariable Long pid,
+                                           @RequestParam(required = false) Integer issueType) {
         Project p = access.projectOrThrow(pid);
         int lvl = access.require(current.get(), p, Lookups.REPORTER);
-        return service.forReport(p, lvl);
+        int type = issueType == null ? Lookups.TYPE_BUG : IssueService.valid(Lookups.ISSUE_TYPE, issueType, "issueType");
+        return service.forReport(p, lvl, type);
     }
 }

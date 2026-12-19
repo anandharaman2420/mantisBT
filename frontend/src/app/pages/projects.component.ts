@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { ApiService } from '../core/api.service';
 import { FeatureService } from '../core/feature.service';
@@ -11,13 +12,14 @@ import { BulkVersionsComponent } from '../shared/bulk-versions.component';
 import { CopySetupComponent } from '../shared/copy-setup.component';
 import { ACCESS, CategoryView, CustomFieldView, MemberView, METHODOLOGY, NewsView, ProjectView, UserRef, VersionView } from '../core/models';
 import { IconComponent } from '../shared/icon.component';
+import { CollapsiblePanelComponent } from '../shared/collapsible-panel.component';
 
 @Component({
   selector: 'app-projects',
   standalone: true,
   imports: [
     FormsModule, DatePipe, BulkCategoriesComponent, BulkVersionsComponent, 
-    BulkMembersComponent, CopySetupComponent, IconComponent
+    BulkMembersComponent, CopySetupComponent, IconComponent, CollapsiblePanelComponent
   ],
   template: `
   <div class="projects-page">
@@ -76,53 +78,53 @@ import { IconComponent } from '../shared/icon.component';
 
         @if (auth.isAdmin()) {
           <div class="create-project-card">
-            <h3>Create New Project</h3>
-            <div class="form-grid">
-              <div class="grow form-group">
-                <label>Project Name <span class="req">*</span></label>
-                <input [(ngModel)]="np.name" placeholder="e.g. Mobile App">
+            <app-collapsible-panel title="Create New Project" hint="Add a project or subproject" [expanded]="!sel">
+              <div class="form-grid">
+                <div class="grow form-group">
+                  <label>Project Name <span class="req">*</span></label>
+                  <input [(ngModel)]="np.name" placeholder="e.g. Mobile App">
+                </div>
+                <div class="form-group">
+                  <label>Status</label>
+                  <select [(ngModel)]="np.status">
+                    @for (o of auth.options('projectStatus'); track o.value) {
+                      <option [ngValue]="o.value">{{ o.label }}</option>
+                    }
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>Visibility</label>
+                  <select [(ngModel)]="np.viewState">
+                    @for (o of auth.options('viewState'); track o.value) {
+                      <option [ngValue]="o.value">{{ o.label }}</option>
+                    }
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>Methodology</label>
+                  <select [(ngModel)]="np.methodology">
+                    @for (o of features.methodologyOptions(np.methodology); track o.value) {
+                      <option [ngValue]="o.value" [disabled]="o.disabled">{{ o.label }}</option>
+                    }
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>Parent Project</label>
+                  <select [(ngModel)]="np.parentId">
+                    <option [ngValue]="null">– Top Level (None) –</option>
+                    @for (o of auth.projectOptions(); track o.project.id) {
+                      <option [ngValue]="o.project.id">{{ o.label }}</option>
+                    }
+                  </select>
+                </div>
+                <div class="form-group btn-col">
+                  <button class="primary" (click)="create()" [disabled]="!np.name.trim()">
+                    <app-icon name="plus-circle" size="14" />
+                    <span>Create</span>
+                  </button>
+                </div>
               </div>
-              <div class="form-group">
-                <label>Status</label>
-                <select [(ngModel)]="np.status">
-                  @for (o of auth.options('projectStatus'); track o.value) {
-                    <option [ngValue]="o.value">{{ o.label }}</option>
-                  }
-                </select>
-              </div>
-              <div class="form-group">
-                <label>Visibility</label>
-                <select [(ngModel)]="np.viewState">
-                  @for (o of auth.options('viewState'); track o.value) {
-                    <option [ngValue]="o.value">{{ o.label }}</option>
-                  }
-                </select>
-              </div>
-              <div class="form-group">
-                <label>Methodology</label>
-                <select [(ngModel)]="np.methodology">
-                  @for (o of features.methodologyOptions(np.methodology); track o.value) {
-                    <option [ngValue]="o.value" [disabled]="o.disabled">{{ o.label }}</option>
-                  }
-                </select>
-              </div>
-              <div class="form-group">
-                <label>Parent Project</label>
-                <select [(ngModel)]="np.parentId">
-                  <option [ngValue]="null">– Top Level (None) –</option>
-                  @for (o of auth.projectOptions(); track o.project.id) {
-                    <option [ngValue]="o.project.id">{{ o.label }}</option>
-                  }
-                </select>
-              </div>
-              <div class="form-group btn-col">
-                <label>&nbsp;</label>
-                <button class="primary" (click)="create()" [disabled]="!np.name.trim()">
-                  <app-icon name="plus-circle" size="14" />
-                  <span>Create</span>
-                </button>
-              </div>
-            </div>
+            </app-collapsible-panel>
           </div>
         }
       </div>
@@ -135,6 +137,9 @@ import { IconComponent } from '../shared/icon.component';
               <span class="parent-chip">Selected Project · {{ features.methodologyLabel(sel.methodology) }}</span>
               <h2 class="project-name-title">{{ sel.name }}</h2>
             </div>
+            <button class="small" (click)="openProjectSettings()">
+              <app-icon name="settings" size="14" /> Project settings
+            </button>
           </div>
 
           <!-- Tab Bar -->
@@ -322,10 +327,10 @@ import { IconComponent } from '../shared/icon.component';
             </div>
           }
 
-          <!-- Members Tab -->
-          @if (tab === 'Members') {
+          <!-- Project Members Tab -->
+          @if (tab === 'Project members') {
             <div class="tab-content">
-              <p class="muted tab-instruction">Per-project access levels override the user's global access level.</p>
+              <p class="muted tab-instruction">Manage who can access this project. These roles are separate from global user accounts.</p>
               <table>
                 <thead>
                   <tr>
@@ -375,14 +380,14 @@ import { IconComponent } from '../shared/icon.component';
                 </div>
               </div>
 
-              <app-bulk-members [projectId]="sel.id" [myAccess]="sel.myAccess" (done)="setTab('Members')" />
+              <app-bulk-members [projectId]="sel.id" [myAccess]="sel.myAccess" (done)="setTab('Project members')" />
             </div>
           }
 
-          <!-- Custom Fields Tab -->
-          @if (tab === 'Custom fields') {
+          <!-- Linked Fields Tab -->
+          @if (tab === 'Linked fields') {
             <div class="tab-content">
-              <p class="muted tab-instruction">Fields that appear on issues created for this project.</p>
+              <p class="muted tab-instruction">Choose which globally defined fields appear on this project's issues.</p>
               <table>
                 <thead>
                   <tr>
@@ -494,13 +499,14 @@ import { IconComponent } from '../shared/icon.component';
 
     .projects-grid-layout {
       display: grid;
-      grid-template-columns: 1fr 1.6fr;
+      grid-template-columns: minmax(300px, 1fr) minmax(0, 1.5fr);
       gap: 18px;
       align-items: start;
     }
 
     .projects-list-panel, .project-manage-panel {
       margin-bottom: 0;
+      min-width: 0;
     }
 
     .selected-row td {
@@ -513,25 +519,18 @@ import { IconComponent } from '../shared/icon.component';
     }
 
     .create-project-card {
-      margin-top: 20px;
-      padding-top: 18px;
-      border-top: 1px solid var(--border);
-    }
-
-    .create-project-card h3 {
-      font-size: 14px;
-      font-weight: 600;
-      margin: 0 0 12px;
+      margin-top: 16px;
     }
 
     .form-grid {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px 12px;
+      align-items: end;
     }
 
     .form-group {
-      margin-bottom: 8px;
+      margin-bottom: 0;
     }
 
     .req { color: var(--danger); }
@@ -542,6 +541,11 @@ import { IconComponent } from '../shared/icon.component';
     }
 
     .project-manage-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
       margin-bottom: 14px;
       padding-bottom: 12px;
       border-bottom: 1px solid var(--border-subtle);
@@ -613,7 +617,7 @@ import { IconComponent } from '../shared/icon.component';
       font-size: 13.5px;
     }
 
-    @media (max-width: 960px) {
+    @media (max-width: 1024px) {
       .projects-grid-layout {
         grid-template-columns: 1fr;
       }
@@ -624,12 +628,13 @@ export class ProjectsComponent {
   auth = inject(AuthService);
   features = inject(FeatureService);
   private api = inject(ApiService);
+  private router = inject(Router);
   MANAGER = ACCESS.MANAGER;
   error = '';
   np: any = { name: '', status: 10, viewState: 10, parentId: null, methodology: METHODOLOGY.BASIC };
   sel: ProjectView | null = null;
   edit: any = {};
-  tabs = ['Details', 'Categories', 'Versions', 'Members', 'Custom fields', 'Copy setup', 'News'];
+  tabs = ['Details', 'Categories', 'Versions', 'Project members', 'Linked fields', 'Copy setup', 'News'];
   tab = 'Details';
   cats: CategoryView[] = [];
   vers: VersionView[] = [];
@@ -689,13 +694,19 @@ export class ProjectsComponent {
     this.setTab('Details');
   }
 
+  openProjectSettings(): void {
+    if (!this.sel) return;
+    this.auth.selectProject(this.sel.id);
+    void this.router.navigate(['/project-config']);
+  }
+
   setTab(t: string) {
     this.tab = t;
     const id = this.sel!.id;
     if (t === 'Categories') this.api.categories(id).subscribe(c => this.cats = c);
     if (t === 'Versions') this.api.versions(id).subscribe(v => this.vers = v);
-    if (t === 'Members') this.api.members(id).subscribe(m => this.mems = m);
-    if (t === 'Custom fields') {
+    if (t === 'Project members') this.api.members(id).subscribe(m => this.mems = m);
+    if (t === 'Linked fields') {
       this.api.linkedFields(id).subscribe(l => this.linked = l);
       this.api.availableFields(id).subscribe(a => this.available = a);
     }
@@ -761,25 +772,25 @@ export class ProjectsComponent {
 
   setMember() {
     this.api.setMember(this.sel!.id, this.memUser!, this.memLevel).subscribe({
-      next: () => { this.error = ''; this.setTab('Members'); },
+      next: () => { this.error = ''; this.setTab('Project members'); },
       error: this.fail
     });
   }
 
   delMember(m: MemberView) {
-    this.api.removeMember(this.sel!.id, m.userId).subscribe({ next: () => this.setTab('Members'), error: this.fail });
+    this.api.removeMember(this.sel!.id, m.userId).subscribe({ next: () => this.setTab('Project members'), error: this.fail });
   }
 
   link() {
     this.api.linkField(this.sel!.id, this.linkId!).subscribe({
-      next: () => { this.linkId = null; this.error = ''; this.setTab('Custom fields'); },
+      next: () => { this.linkId = null; this.error = ''; this.setTab('Linked fields'); },
       error: this.fail
     });
   }
 
   unlink(f: CustomFieldView) {
     if (confirm('Remove "' + f.name + '" from this project (its values on the project\'s issues are deleted)?')) {
-      this.api.unlinkField(this.sel!.id, f.id).subscribe({ next: () => this.setTab('Custom fields'), error: this.fail });
+      this.api.unlinkField(this.sel!.id, f.id).subscribe({ next: () => this.setTab('Linked fields'), error: this.fail });
     }
   }
 

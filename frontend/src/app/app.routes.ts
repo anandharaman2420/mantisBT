@@ -1,5 +1,8 @@
 import { Routes } from '@angular/router';
-import { adminGuard, agileGuard, authGuard, developerOrAdminGuard, kanbanGuard, scrumGuard } from './core/auth.guard';
+import {
+  adminGuard, agileGuard, authGuard, developerOrAdminGuard, kanbanGuard, scrumGuard, selectedAgileGuard,
+  selectedProjectManagerGuard
+} from './core/auth.guard';
 
 export const routes: Routes = [
   { path: 'login', loadComponent: () => import('./pages/login.component').then(m => m.LoginComponent) },
@@ -30,6 +33,12 @@ export const routes: Routes = [
       { path: 'agile/kanban-board', canActivate: [kanbanGuard], loadComponent: () => import('./agile/kanban-board.component').then(m => m.KanbanBoardComponent) },
       { path: 'agile/reports', canActivate: [agileGuard], loadComponent: () => import('./agile/reports.component').then(m => m.AgileReportsComponent) },
       { path: 'projects', loadComponent: () => import('./pages/projects.component').then(m => m.ProjectsComponent) },
+      { path: 'dashboards', canActivate: [selectedAgileGuard], loadComponent: () => import('./pages/dashboards.component').then(m => m.DashboardsComponent) },
+      { path: 'import-export', loadComponent: () => import('./pages/import-export.component').then(m => m.ImportExportComponent) },
+      { path: 'bug-aging', loadComponent: () => import('./pages/bug-aging.component').then(m => m.BugAgingComponent) },
+      { path: 'project-config', loadComponent: () => import('./pages/project-config.component').then(m => m.ProjectConfigComponent) },
+      { path: 'board-config', canActivate: [selectedAgileGuard], loadComponent: () => import('./pages/board-config.component').then(m => m.BoardConfigComponent) },
+      { path: 'custom-field-rules', canActivate: [selectedProjectManagerGuard], loadComponent: () => import('./pages/custom-field-rules.component').then(m => m.CustomFieldRulesComponent) },
       { path: 'users', canActivate: [adminGuard], loadComponent: () => import('./pages/users.component').then(m => m.UsersComponent) },
       { path: 'custom-fields', canActivate: [developerOrAdminGuard], loadComponent: () => import('./pages/custom-fields.component').then(m => m.CustomFieldsComponent) },
       { path: 'time-report', loadComponent: () => import('./pages/time-report.component').then(m => m.TimeReportComponent) },

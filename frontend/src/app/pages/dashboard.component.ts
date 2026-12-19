@@ -2,6 +2,7 @@ import { Component, effect, inject } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../core/auth.service';
+import { FeatureService } from '../core/feature.service';
 import { ApiService } from '../core/api.service';
 import { CountEntry, NewsView, SummaryView } from '../core/models';
 import { IconComponent } from '../shared/icon.component';
@@ -27,6 +28,12 @@ import { IconComponent } from '../shared/icon.component';
         <p class="page-subtitle">Welcome back, {{ auth.user()?.realname || auth.user()?.username }}. Here is a summary of your workspace activities.</p>
       </div>
       <div class="header-actions">
+        @if (features.isSelectedAgileProject()) {
+          <a routerLink="/dashboards" class="btn-create">
+            <app-icon name="layout-dashboard" size="16" />
+            <span>Custom dashboards</span>
+          </a>
+        }
         <a routerLink="/report" class="btn-create">
           <app-icon name="plus-circle" size="16" />
           <span>Report Issue</span>
@@ -454,6 +461,7 @@ import { IconComponent } from '../shared/icon.component';
 })
 export class DashboardComponent {
   auth = inject(AuthService);
+  features = inject(FeatureService);
   private api = inject(ApiService);
   s: SummaryView | null = null;
   news: NewsView[] = [];

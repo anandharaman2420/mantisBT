@@ -44,6 +44,7 @@ public class IssueService {
     private final CustomFieldValueRepository fieldValues;
     private final SprintIssueRepository sprintIssues;
     private final AgileEventService agileEvents;
+    private final IssueAuditService audit;
 
     public IssueService(IssueRepository issues, CategoryRepository categories, UserRepository users, TagRepository tags,
                         NoteRepository notes, AttachmentRepository attachments, HistoryRepository historyRepo,
@@ -51,12 +52,14 @@ public class IssueService {
                         HistoryService history, NotificationService notifier,
                         CustomFieldService customFields, CustomFieldValueRepository fieldValues,
                         SprintIssueRepository sprintIssues, AgileEventService agileEvents,
+                        IssueAuditService audit,
                         @org.springframework.beans.factory.annotation.Value("${app.time-tracking.enabled}") boolean trackTime) {
         this.issues = issues; this.categories = categories; this.users = users; this.tags = tags;
         this.notes = notes; this.attachments = attachments; this.historyRepo = historyRepo; this.monitors = monitors;
         this.relationships = relationships; this.access = access; this.history = history; this.notifier = notifier;
         this.customFields = customFields; this.fieldValues = fieldValues; this.sprintIssues = sprintIssues;
         this.agileEvents = agileEvents;
+        this.audit = audit;
         this.trackTime = trackTime;
     }
 
@@ -326,6 +329,10 @@ public class IssueService {
             i.setHandler(i.getCategory().getDefaultHandler());          // Mantis: category default assignee
         }
         if (i.getHandler() != null) i.setStatus(Lookups.ASSIGNED);       // $g_auto_set_status_to_assigned
+        Instant createdNow = Instant.now();
+        i.setDateSubmitted(createdNow);
+        i.setLastUpdated(createdNow);
+        audit.applyCreated(i, me, createdNow);
 
         issues.save(i);
         history.log(me, i, "", null, null, Lookups.H_NEW_BUG);
@@ -460,7 +467,9 @@ public class IssueService {
             syncTags(me, i, f.tags(), true);
         }
         customFields.apply(me, i, f.customFields(), false, lvl);
-        i.setLastUpdated(Instant.now());
+        Instant updatedNow = Instant.now();
+        i.setLastUpdated(updatedNow);
+        audit.applyUpdated(i, me, updatedNow);
         return issues.save(i);
     }
 
@@ -492,8 +501,11 @@ public class IssueService {
             n.setIssue(i); n.setReporter(me); n.setText(c.note());
             notes.save(n);
             history.log(me, i, "", null, n.getId(), Lookups.H_NOTE_ADDED);
+            audit.applyComment(i, Instant.now());
         }
-        i.setLastUpdated(Instant.now());
+        Instant changedNow = Instant.now();
+        i.setLastUpdated(changedNow);
+        audit.applyUpdated(i, me, changedNow);
         return issues.save(i);
     }
 
@@ -502,6 +514,7 @@ public class IssueService {
         int oldStatus = i.getStatus();
         boolean handlerChanged = false;
 
+        Instant eventNow = Instant.now();
         if (clearHandler && i.getHandler() != null) {
             history.log(me, i, "handler_id", i.getHandler().getId(), null);
             i.setHandler(null);
@@ -511,6 +524,7 @@ public class IssueService {
             history.log(me, i, "handler_id", i.getHandler() == null ? null : i.getHandler().getId(), h.getId());
             i.setHandler(h);
             handlerChanged = true;
+            audit.applyAssignment(i, me, eventNow);
         }
 
         Integer target = newStatus;
@@ -522,10 +536,12 @@ public class IssueService {
         if (target != null && target == Lookups.ASSIGNED && i.getHandler() == null) {
             i.setHandler(me);                                            // Mantis assigns to the acting user
             history.log(me, i, "handler_id", null, me.getId());
+            audit.applyAssignment(i, me, eventNow);
         }
         if (target != null && target != oldStatus) {
             history.log(me, i, "status", oldStatus, target);
             i.setStatus(target);
+            audit.applyStatusChange(i, me, oldStatus, target, eventNow);
         }
 
         Integer res = newResolution;
@@ -537,6 +553,7 @@ public class IssueService {
             if (res != i.getResolution()) {
                 history.log(me, i, "resolution", i.getResolution(), res);
                 i.setResolution(res);
+                audit.applyResolution(i, res, eventNow);
             }
         }
     }
@@ -850,7 +867,7 @@ public class IssueService {
         }
     }
 
-    static int valid(Map<Integer, String> allowed, int v, String field) {
+    public static int valid(Map<Integer, String> allowed, int v, String field) {
         if (!allowed.containsKey(v)) throw bad("Invalid value for " + field + ": " + v);
         return v;
     }

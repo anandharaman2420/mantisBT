@@ -2,6 +2,7 @@ import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { AuthService } from './auth.service';
 import { FeatureService } from './feature.service';
+import { ACCESS, hasProjectRole } from './project-access.logic';
 
 export const authGuard: CanActivateFn = async () => {
   const auth = inject(AuthService);
@@ -27,6 +28,21 @@ export const developerOrAdminGuard: CanActivateFn = () => {
 export const agileGuard: CanActivateFn = () => {
   const features = inject(FeatureService);
   return features.isAgile() ? true : inject(Router).createUrlTree(['/']);
+};
+
+/** Project-specific Agile tools need an explicitly selected Scrum or Kanban project. */
+export const selectedAgileGuard: CanActivateFn = () => {
+  const features = inject(FeatureService);
+  return features.isSelectedAgileProject() ? true : inject(Router).createUrlTree(['/']);
+};
+
+/** Project custom-field rules require manager access to the selected project. */
+export const selectedProjectManagerGuard: CanActivateFn = () => {
+  const auth = inject(AuthService);
+  const router = inject(Router);
+  if (!auth.currentProject()) return router.createUrlTree(['/projects']);
+  return auth.isAdmin() || hasProjectRole(auth.currentProject()?.myAccess, ACCESS.MANAGER)
+    ? true : router.createUrlTree(['/']);
 };
 
 /** Scrum Backlog and Sprint pages need SCRUM_BACKLOG entitlement and a Scrum project. */

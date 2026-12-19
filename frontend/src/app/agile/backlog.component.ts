@@ -9,6 +9,7 @@ import { errMsg } from '../core/auth.interceptor';
 import { FeatureService } from '../core/feature.service';
 import { ACCESS, BacklogItemView, IssueSummary, MemberView, SprintSummaryView } from '../core/models';
 import { IconComponent } from '../shared/icon.component';
+import { FilterBarComponent } from '../shared/filter-bar.component';
 import { AgileIssueFormComponent } from './agile-issue-form.component';
 import { statusClass, typeInfo } from './agile-ui';
 import { resolveScrumProjectId, swapOrder } from './scrum.logic';
@@ -17,7 +18,7 @@ import { resolveScrumProjectId, swapOrder } from './scrum.logic';
 @Component({
   selector: 'app-backlog',
   standalone: true,
-  imports: [FormsModule, RouterLink, IconComponent, AgileIssueFormComponent],
+  imports: [FormsModule, RouterLink, IconComponent, FilterBarComponent, AgileIssueFormComponent],
   template: `
   <div class="agile-page">
     <div class="page-header">
@@ -55,49 +56,15 @@ import { resolveScrumProjectId, swapOrder } from './scrum.logic';
         <div class="muted">Select a Scrum project from the top project switcher to view its Product Backlog.</div>
       </div>
     } @else {
-      <!-- Filter & Sort Bar -->
-      <div class="panel filter-bar">
-        <input [(ngModel)]="q" (ngModelChange)="loadBacklog()" placeholder="Search ID or summary…" class="search-input" />
-
-        <select [(ngModel)]="issueType" (ngModelChange)="loadBacklog()" aria-label="Issue type">
-          <option [ngValue]="null">All Types</option>
-          <option [ngValue]="40">Epic</option>
-          <option [ngValue]="30">User Story</option>
-          <option [ngValue]="20">Task</option>
-          <option [ngValue]="10">Bug</option>
-          <option [ngValue]="50">Subtask</option>
-        </select>
-
-        <select [(ngModel)]="epicId" (ngModelChange)="loadBacklog()" aria-label="Epic">
-          <option [ngValue]="null">All Epics</option>
-          @for (e of epics; track e.id) {
-            <option [ngValue]="e.id">#{{ e.id }} {{ e.summary }}</option>
-          }
-        </select>
-
-        <select [(ngModel)]="priority" (ngModelChange)="loadBacklog()" aria-label="Priority">
-          <option [ngValue]="null">All Priorities</option>
-          @for (o of auth.options('priority'); track o.value) {
-            <option [ngValue]="o.value">{{ o.label }}</option>
-          }
-        </select>
-
-        <select [(ngModel)]="status" (ngModelChange)="loadBacklog()" aria-label="Status">
-          <option [ngValue]="null">All Statuses</option>
-          @for (o of auth.options('status'); track o.value) {
-            <option [ngValue]="o.value">{{ o.label }}</option>
-          }
-        </select>
-
-        <select [(ngModel)]="handlerId" (ngModelChange)="loadBacklog()" aria-label="Assignee">
-          <option [ngValue]="null">All Assignees</option>
-          <option [ngValue]="0">Unassigned</option>
-          @for (m of members; track m.userId) {
-            <option [ngValue]="m.userId">{{ m.realname || m.username }}</option>
-          }
-        </select>
-
-        <div class="sort-group">
+      <!-- Collapsible Filter & Sort Bar -->
+      <app-filter-bar
+        [activeCount]="activeFilterCount()"
+        [(expanded)]="filtersExpanded"
+        (cleared)="clearFilters()">
+        <div filter-primary class="backlog-primary-filters">
+          <input [(ngModel)]="q" (ngModelChange)="loadBacklog()" placeholder="Search ID or summary…" class="search-input" />
+        </div>
+        <div filter-actions class="sort-group">
           <select [(ngModel)]="sortBy" (ngModelChange)="loadBacklog()" aria-label="Sort by">
             <option value="rank">Backlog Order</option>
             <option value="priority">Priority</option>
@@ -109,7 +76,52 @@ import { resolveScrumProjectId, swapOrder } from './scrum.logic';
             <option value="desc">Desc</option>
           </select>
         </div>
-      </div>
+        <div filter-body class="backlog-filter-grid">
+          <label>Type
+            <select [(ngModel)]="issueType" (ngModelChange)="loadBacklog()" aria-label="Issue type">
+              <option [ngValue]="null">All Types</option>
+              <option [ngValue]="40">Epic</option>
+              <option [ngValue]="30">User Story</option>
+              <option [ngValue]="20">Task</option>
+              <option [ngValue]="10">Bug</option>
+              <option [ngValue]="50">Subtask</option>
+            </select>
+          </label>
+          <label>Epic
+            <select [(ngModel)]="epicId" (ngModelChange)="loadBacklog()" aria-label="Epic">
+              <option [ngValue]="null">All Epics</option>
+              @for (e of epics; track e.id) {
+                <option [ngValue]="e.id">#{{ e.id }} {{ e.summary }}</option>
+              }
+            </select>
+          </label>
+          <label>Priority
+            <select [(ngModel)]="priority" (ngModelChange)="loadBacklog()" aria-label="Priority">
+              <option [ngValue]="null">All Priorities</option>
+              @for (o of auth.options('priority'); track o.value) {
+                <option [ngValue]="o.value">{{ o.label }}</option>
+              }
+            </select>
+          </label>
+          <label>Status
+            <select [(ngModel)]="status" (ngModelChange)="loadBacklog()" aria-label="Status">
+              <option [ngValue]="null">All Statuses</option>
+              @for (o of auth.options('status'); track o.value) {
+                <option [ngValue]="o.value">{{ o.label }}</option>
+              }
+            </select>
+          </label>
+          <label>Assignee
+            <select [(ngModel)]="handlerId" (ngModelChange)="loadBacklog()" aria-label="Assignee">
+              <option [ngValue]="null">All Assignees</option>
+              <option [ngValue]="0">Unassigned</option>
+              @for (m of members; track m.userId) {
+                <option [ngValue]="m.userId">{{ m.realname || m.username }}</option>
+              }
+            </select>
+          </label>
+        </div>
+      </app-filter-bar>
 
       @if (error) {
         <div class="err" role="alert"><app-icon name="alert-circle" size="16" /> {{ error }}</div>
@@ -220,9 +232,16 @@ import { resolveScrumProjectId, swapOrder } from './scrum.logic';
     .header-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .btn-link { font-size: 13px; font-weight: 600; padding: 7px 12px; border-radius: var(--radius-sm);
       border: 1px solid var(--border-color); background: var(--bg-surface); }
-    .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 14px; }
-    .search-input { min-width: 190px; flex: 1 1 190px; }
-    .sort-group { display: flex; gap: 6px; margin-left: auto; }
+    .backlog-primary-filters { display: flex; flex: 1; min-width: 0; }
+    .backlog-primary-filters .search-input { width: 100%; max-width: 340px; }
+    .backlog-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
+    .sort-group { display: flex; gap: 6px; }
+    .sort-group select { width: auto; }
+    @media (max-width: 640px) {
+      .backlog-primary-filters .search-input { max-width: none; }
+      .sort-group { width: 100%; }
+      .sort-group select { flex: 1; }
+    }
     .table-panel { padding: 0; overflow: hidden; }
     .table-panel .panel-header { padding: 14px 18px; margin: 0; }
     .panel-meta { color: var(--text-subtle); font-size: 12px; }
@@ -280,6 +299,7 @@ export class BacklogComponent {
   handlerId: number | null = null;
   sortBy = 'rank';
   dir = 'asc';
+  filtersExpanded = false;
 
   loading = false;
   saving = false;
@@ -317,6 +337,26 @@ export class BacklogComponent {
   canReorder(): boolean {
     return this.canManage() && this.sortBy === 'rank' && !this.q && !this.issueType && !this.epicId
       && !this.priority && !this.status && this.handlerId === null;
+  }
+
+  activeFilterCount(): number {
+    let n = 0;
+    if (this.issueType !== null) n++;
+    if (this.epicId !== null) n++;
+    if (this.priority !== null) n++;
+    if (this.status !== null) n++;
+    if (this.handlerId !== null) n++;
+    return n;
+  }
+
+  clearFilters() {
+    this.q = '';
+    this.issueType = null;
+    this.epicId = null;
+    this.priority = null;
+    this.status = null;
+    this.handlerId = null;
+    this.loadBacklog();
   }
 
   totalPoints(): number {

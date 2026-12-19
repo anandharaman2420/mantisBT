@@ -31,12 +31,13 @@ public class SprintService {
     private final HistoryService issueHistory;
     private final AgileEventService agileEvents;
     private final StatusCategoryService statusCategories;
+    private final IssueAuditService audit;
 
     public SprintService(SprintRepository sprints, SprintIssueRepository sprintIssues,
                          SprintHistoryRepository sprintHistory, IssueRepository issues,
                          IssueService issueService, BacklogService backlogService,
                          HistoryService issueHistory, AgileEventService agileEvents,
-                         StatusCategoryService statusCategories) {
+                         StatusCategoryService statusCategories, IssueAuditService audit) {
         this.sprints = sprints;
         this.sprintIssues = sprintIssues;
         this.sprintHistory = sprintHistory;
@@ -46,6 +47,7 @@ public class SprintService {
         this.issueHistory = issueHistory;
         this.agileEvents = agileEvents;
         this.statusCategories = statusCategories;
+        this.audit = audit;
     }
 
     private static ResponseStatusException bad(String m) {
@@ -386,6 +388,10 @@ public class SprintService {
             sprintIssues.save(si);
 
             issueHistory.log(me, issue, "sprint", oldSprintName, s.getName());
+            Instant sprintNow = Instant.now();
+            if (oldSprintName != null) audit.applySprintRemoved(issue, sprintNow);
+            audit.applySprintAdded(issue, sprintNow);
+            issues.save(issue);
             recordSprintEvent(s, me, oldSprintName == null ? "ISSUE_ADDED" : "ISSUE_MOVED",
                     oldSprintName == null
                             ? "Issue #" + issueId + " added to sprint"
@@ -405,6 +411,8 @@ public class SprintService {
         Issue issue = si.getIssue();
         sprintIssues.delete(si);
         issueHistory.log(me, issue, "sprint", s.getName(), null);
+        audit.applySprintRemoved(issue, Instant.now());
+        issues.save(issue);
         recordSprintEvent(s, me, "ISSUE_REMOVED", "Issue #" + issueId + " removed to backlog");
     }
 

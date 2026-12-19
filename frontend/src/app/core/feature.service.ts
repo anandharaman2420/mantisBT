@@ -1,6 +1,7 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { AuthService } from './auth.service';
 import { METHODOLOGY, ProjectView } from './models';
+import { supportsAgileProject } from './project-access.logic';
 
 /**
  * Single client-side gateway for subscription entitlements and project methodology.
@@ -16,10 +17,8 @@ export class FeatureService {
   readonly currentMethodology = computed(() => this.auth.currentProject()?.methodology ?? METHODOLOGY.BASIC);
 
   /** Projects that may use the Agile hierarchy (Scrum or Kanban). */
-  readonly agileProjects = computed<ProjectView[]>(() =>
-    this.features().has('SCRUM_BACKLOG')
-      ? this.auth.projects().filter(p => p.methodology !== METHODOLOGY.BASIC)
-      : []);
+  readonly agileProjects = computed<ProjectView[]>(() => this.auth.projects().filter(p =>
+    supportsAgileProject(p.methodology, this.features().has('SCRUM_BACKLOG'), this.features().has('KANBAN_BOARD'))));
 
   /**
    * Agile navigation needs an Agile edition and an Agile context:
@@ -30,6 +29,7 @@ export class FeatureService {
     const current = this.auth.currentProject();
     return current ? current.methodology !== METHODOLOGY.BASIC : this.agileProjects().length > 0;
   });
+  readonly isSelectedAgileProject = computed(() => this.isAgileProject(this.auth.projectId()));
 
   /** Projects that may use Scrum Backlog & Sprint Management. */
   readonly scrumProjects = computed<ProjectView[]>(() =>
@@ -87,7 +87,8 @@ export class FeatureService {
   isAgileProject(projectId: number | null | undefined): boolean {
     if (projectId == null || !this.features().has('SCRUM_BACKLOG')) return false;
     const project = this.auth.projects().find(p => p.id === projectId);
-    return !!project && project.methodology !== METHODOLOGY.BASIC;
+    return !!project && supportsAgileProject(
+      project.methodology, this.features().has('SCRUM_BACKLOG'), this.features().has('KANBAN_BOARD'));
   }
 
   /** True when this edition and this project both allow Scrum Backlog & Sprints. */

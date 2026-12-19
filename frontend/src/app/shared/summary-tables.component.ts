@@ -35,12 +35,14 @@ export class CountTableComponent {
   selector: 'app-people-table', standalone: true,
   template: `
   <div class="panel"><h2>{{ title }}</h2>
+    <div class="table-wrap">
     <table><thead><tr><th>Name</th><th class="right">Open</th><th class="right">Resolved</th><th class="right">Closed</th><th class="right">Total</th><th style="width:30%"></th></tr></thead>
       <tbody>@for (p of rows; track p.name) {
         <tr><td>{{ p.name }}</td><td class="right">{{ p.open }}</td><td class="right">{{ p.resolved }}</td><td class="right">{{ p.closed }}</td><td class="right"><b>{{ p.total }}</b></td>
           <td><div class="stack" [style.width.%]="pct(p.total)">
             <span class="o" [style.flex]="p.open"></span><span class="r" [style.flex]="p.resolved"></span><span class="c" [style.flex]="p.closed"></span></div></td></tr>
       } @empty { <tr><td colspan="6" class="muted">No issues.</td></tr> }</tbody></table>
+    </div>
   </div>`,
   styles: [`
     .stack { display: flex; height: 12px; border-radius: 3px; overflow: hidden; min-width: 2px; }
@@ -57,11 +59,13 @@ export class PeopleTableComponent {
   selector: 'app-date-table', standalone: true,
   template: `
   <div class="panel"><h2>Opened and resolved by date</h2>
+    <div class="table-wrap">
     <table><thead><tr><th>Within the last</th><th class="right">Opened</th><th class="right">Resolved</th><th class="right">Balance</th></tr></thead>
       <tbody>@for (d of rows; track d.days) {
         <tr><td>{{ label(d.days) }}</td><td class="right">{{ d.opened }}</td><td class="right">{{ d.resolved }}</td>
           <td class="right" [style.color]="d.opened - d.resolved > 0 ? 'var(--danger)' : 'var(--ok)'"><b>{{ d.opened - d.resolved > 0 ? '+' : '' }}{{ d.opened - d.resolved }}</b></td></tr>
       }</tbody></table>
+    </div>
     <div class="muted" style="margin-top:6px">Balance = opened - resolved. "Resolved" counts issues whose status was set to resolved or closed in that period (from the history).</div>
   </div>`
 })

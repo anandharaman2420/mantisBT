@@ -4,6 +4,7 @@ import com.mantis.domain.*;
 import com.mantis.dto.Dtos.*;
 import com.mantis.repo.CustomFieldProjectRepository;
 import com.mantis.repo.CustomFieldValueRepository;
+import com.mantis.repo.CustomFieldRuleRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,10 +26,41 @@ public class CustomFieldService {
     private final CustomFieldProjectRepository links;
     private final CustomFieldValueRepository values;
     private final HistoryService history;
+    private final CustomFieldRuleRepository rules;
 
     public CustomFieldService(CustomFieldProjectRepository links, CustomFieldValueRepository values, HistoryService history,
-                              AccessService access) {
+                              AccessService access, CustomFieldRuleRepository rules) {
         this.links = links; this.values = values; this.history = history; this.access = access;
+        this.rules = rules;
+    }
+
+    /** The rule that applies to one issue type: a type-specific rule wins over the 0 = all types fallback. */
+    public static CustomFieldRule ruleFor(List<CustomFieldRule> fieldRules, int issueType) {
+        if (fieldRules == null || fieldRules.isEmpty()) return null;
+        CustomFieldRule fallback = null;
+        for (CustomFieldRule r : fieldRules) {
+            if (r.getIssueType() == issueType) return r;
+            if (r.getIssueType() == 0) fallback = r;
+        }
+        return fallback;
+    }
+
+    private Map<Long, List<CustomFieldRule>> rulesByField(List<CustomFieldProject> ls) {
+        List<Long> ids = ls.stream().map(l -> l.getField().getId()).distinct().toList();
+        if (ids.isEmpty()) return Map.of();
+        Map<Long, List<CustomFieldRule>> out = new HashMap<>();
+        for (CustomFieldRule r : rules.findByFieldIdIn(ids))
+            out.computeIfAbsent(r.getField().getId(), k -> new ArrayList<>()).add(r);
+        return out;
+    }
+
+    public List<CustomFieldRuleView> views(Long fieldId) {
+        return rules.findByFieldId(fieldId).stream().map(CustomFieldService::ruleView).toList();
+    }
+
+    public static CustomFieldRuleView ruleView(CustomFieldRule r) {
+        return new CustomFieldRuleView(r.getId(), r.getField().getId(), r.getIssueType(), r.isRequired(),
+                r.isVisible(), r.isEditable(), r.getEditAccessLevel(), r.getSequence(), r.getDefaultValue());
     }
 
     /** field links that apply to a project: its own plus those of the parent projects it inherits from (no duplicates) */
@@ -56,7 +88,8 @@ public class CustomFieldService {
         return new CustomFieldView(f.getId(), f.getName(), f.getType(), f.getPossibleValues(), f.getDefaultValue(),
                 f.getValidRegexp(), f.getAccessLevelR(), f.getAccessLevelRw(), f.getLengthMin(), f.getLengthMax(),
                 f.isRequireReport(), f.isRequireUpdate(), f.isDisplayReport(), f.isDisplayUpdate(),
-                f.isDisplayResolved(), f.isDisplayClosed(), f.isFilterBy(), projectIds == null ? List.of() : projectIds);
+                f.isDisplayResolved(), f.isDisplayClosed(), f.isFilterBy(), projectIds == null ? List.of() : projectIds,
+                f.getDescription() == null ? "" : f.getDescription());
     }
 
     // ------------------------------------------------------------------ read side
@@ -65,27 +98,60 @@ public class CustomFieldService {
     public List<IssueFieldValue> forIssue(Issue i, int lvl) {
         Map<Long, String> vals = values.findByIssueId(i.getId()).stream()
                 .collect(Collectors.toMap(v -> v.getField().getId(), CustomFieldValue::getValue, (a, b) -> a));
-        List<IssueFieldValue> out = new ArrayList<>();
-        for (CustomFieldProject l : effectiveLinks(i.getProject())) {
+        List<CustomFieldProject> ls = effectiveLinks(i.getProject());
+        Map<Long, List<CustomFieldRule>> ruleMap = rulesByField(ls);
+        List<OrderedField> ordered = new ArrayList<>();
+        int idx = 0;
+        for (CustomFieldProject l : ls) {
             CustomField f = l.getField();
+            idx++;
             if (lvl < f.getAccessLevelR()) continue;
-            out.add(new IssueFieldValue(f.getId(), f.getName(), f.getType(), vals.getOrDefault(f.getId(), ""),
-                    options(f), f.isRequireUpdate(), lvl >= f.getAccessLevelRw() && f.isDisplayUpdate()));
+            CustomFieldRule r = ruleFor(ruleMap.get(f.getId()), i.getIssueType());
+            if (r != null && !r.isVisible()) continue;
+            boolean required = r != null ? r.isRequired() : f.isRequireUpdate();
+            boolean editable = lvl >= f.getAccessLevelRw() && f.isDisplayUpdate()
+                    && (r == null || (r.isEditable() && (r.getEditAccessLevel() <= 0 || lvl >= r.getEditAccessLevel())));
+            int seq = r != null ? r.getSequence() : idx;
+            ordered.add(new OrderedField(seq, idx, new IssueFieldValue(f.getId(), f.getName(), f.getType(),
+                    vals.getOrDefault(f.getId(), ""), options(f), required, editable)));
         }
-        return out;
+        ordered.sort(Comparator.comparingInt(OrderedField::seq).thenComparingInt(OrderedField::idx));
+        return ordered.stream().map(OrderedField::value).toList();
     }
+
+    private record OrderedField(int seq, int idx, IssueFieldValue value) {}
 
     /** fields offered on the "report issue" form, pre-filled with default values */
     @Transactional(readOnly = true)
     public List<IssueFieldValue> forReport(Project p, int lvl) {
-        List<IssueFieldValue> out = new ArrayList<>();
-        for (CustomFieldProject l : effectiveLinks(p)) {
+        return forReport(p, lvl, Lookups.TYPE_BUG);
+    }
+
+    @Transactional(readOnly = true)
+    public List<IssueFieldValue> forReport(Project p, int lvl, int issueType) {
+        List<CustomFieldProject> ls = effectiveLinks(p);
+        Map<Long, List<CustomFieldRule>> ruleMap = rulesByField(ls);
+        List<OrderedField> ordered = new ArrayList<>();
+        int idx = 0;
+        for (CustomFieldProject l : ls) {
             CustomField f = l.getField();
-            if (!f.isDisplayReport() || lvl < f.getAccessLevelRw()) continue;
-            out.add(new IssueFieldValue(f.getId(), f.getName(), f.getType(), f.getDefaultValue() == null ? "" : f.getDefaultValue(),
-                    options(f), f.isRequireReport(), true));
+            idx++;
+            CustomFieldRule r = ruleFor(ruleMap.get(f.getId()), issueType);
+            boolean visible = r != null ? r.isVisible() : f.isDisplayReport();
+            if (!visible) continue;
+            int minEdit = r != null && r.getEditAccessLevel() > 0 ? r.getEditAccessLevel() : 0;
+            boolean editable = lvl >= f.getAccessLevelRw() && f.isDisplayReport()
+                    && (r == null || r.isEditable()) && (minEdit <= 0 || lvl >= minEdit);
+            if (!editable) continue;
+            String def = r != null && r.getDefaultValue() != null ? r.getDefaultValue()
+                    : (f.getDefaultValue() == null ? "" : f.getDefaultValue());
+            boolean required = r != null ? r.isRequired() : f.isRequireReport();
+            int seq = r != null ? r.getSequence() : idx;
+            ordered.add(new OrderedField(seq, idx, new IssueFieldValue(f.getId(), f.getName(), f.getType(), def,
+                    options(f), required, editable)));
         }
-        return out;
+        ordered.sort(Comparator.comparingInt(OrderedField::seq).thenComparingInt(OrderedField::idx));
+        return ordered.stream().map(OrderedField::value).toList();
     }
 
     /** after an issue moved to another project: drop values of fields that project does not use */
@@ -116,6 +182,7 @@ public class CustomFieldService {
     public void apply(User me, Issue i, Map<Long, String> input, boolean creating, int lvl) {
         List<CustomFieldProject> ls = effectiveLinks(i.getProject());
         if (ls.isEmpty()) return;
+        Map<Long, List<CustomFieldRule>> ruleMap = rulesByField(ls);
         Map<Long, CustomFieldValue> existing = values.findByIssueId(i.getId()).stream()
                 .collect(Collectors.toMap(v -> v.getField().getId(), v -> v, (a, b) -> a));
         Map<Long, String> current = new HashMap<>();
@@ -123,11 +190,17 @@ public class CustomFieldService {
 
         for (CustomFieldProject l : ls) {
             CustomField f = l.getField();
-            boolean writable = lvl >= f.getAccessLevelRw() && (creating ? f.isDisplayReport() : f.isDisplayUpdate());
+            CustomFieldRule r = ruleFor(ruleMap.get(f.getId()), i.getIssueType());
+            boolean visible = r != null ? r.isVisible() : (creating ? f.isDisplayReport() : true);
+            if (!visible) continue;
+            int minEdit = r != null && r.getEditAccessLevel() > 0 ? r.getEditAccessLevel() : 0;
+            boolean writable = lvl >= f.getAccessLevelRw() && (creating ? f.isDisplayReport() : f.isDisplayUpdate())
+                    && (r == null || r.isEditable()) && (minEdit <= 0 || lvl >= minEdit);
             if (!writable) continue;
             String nv;
             if (input != null && input.containsKey(f.getId())) nv = input.get(f.getId()) == null ? "" : input.get(f.getId()).trim();
-            else if (creating) nv = f.getDefaultValue() == null ? "" : f.getDefaultValue();
+            else if (creating) nv = r != null && r.getDefaultValue() != null ? r.getDefaultValue()
+                    : (f.getDefaultValue() == null ? "" : f.getDefaultValue());
             else continue;
 
             validate(f, nv);
@@ -141,12 +214,17 @@ public class CustomFieldService {
                 current.put(f.getId(), nv);
             }
         }
-        // required fields must have a value after the change
+        // required fields must have a value after the change (issue-type rules override the legacy flags)
         for (CustomFieldProject l : ls) {
             CustomField f = l.getField();
-            boolean writable = lvl >= f.getAccessLevelRw() && (creating ? f.isDisplayReport() : f.isDisplayUpdate());
-            boolean required = creating ? f.isRequireReport() : f.isRequireUpdate();
-            if (writable && required && current.getOrDefault(f.getId(), "").isBlank())
+            CustomFieldRule r = ruleFor(ruleMap.get(f.getId()), i.getIssueType());
+            boolean visible = r != null ? r.isVisible() : (creating ? f.isDisplayReport() : true);
+            if (!visible) continue;
+            int minEdit = r != null && r.getEditAccessLevel() > 0 ? r.getEditAccessLevel() : 0;
+            boolean writable = lvl >= f.getAccessLevelRw() && (creating ? f.isDisplayReport() : f.isDisplayUpdate())
+                    && (r == null || r.isEditable()) && (minEdit <= 0 || lvl >= minEdit);
+            boolean required = r != null ? r.isRequired() : (creating ? f.isRequireReport() : f.isRequireUpdate());
+            if ((creating || writable) && required && current.getOrDefault(f.getId(), "").isBlank())
                 throw bad("Custom field \"" + f.getName() + "\" is required");
         }
     }

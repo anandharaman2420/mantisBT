@@ -32,17 +32,19 @@ public class IssueExtrasService {
     private final ProjectRepository projects;
     private final boolean trackTime;
     private final ApiProperties api;
+    private final IssueAuditService audit;
 
     public IssueExtrasService(IssueService issueService, IssueRepository issues, NoteRepository notes,
                               AttachmentRepository attachments, HistoryRepository historyRepo, MonitorRepository monitors,
                               RelationshipRepository relationships, UserRepository users, CategoryRepository categories,
                               AccessService access, HistoryService history, NotificationService notifier,
-                              ProjectRepository projects, ApiProperties api,
+                              ProjectRepository projects, ApiProperties api, IssueAuditService audit,
                               @org.springframework.beans.factory.annotation.Value("${app.time-tracking.enabled}") boolean trackTime) {
         this.issueService = issueService; this.issues = issues; this.notes = notes; this.attachments = attachments;
         this.historyRepo = historyRepo; this.monitors = monitors; this.relationships = relationships;
         this.users = users; this.categories = categories; this.access = access; this.history = history; this.notifier = notifier; this.projects = projects; this.trackTime = trackTime;
         this.api = api;
+        this.audit = audit;
     }
 
     private ResponseStatusException denied() { return new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied"); }
@@ -78,7 +80,10 @@ public class IssueExtrasService {
         applyTime(n, f.timeMinutes(), lvl);
         notes.save(n);
         history.log(me, i, "", null, n.getId(), Lookups.H_NOTE_ADDED);
-        i.setLastUpdated(Instant.now());
+        Instant now = Instant.now();
+        i.setLastUpdated(now);
+        audit.applyComment(i, now);
+        audit.applyUpdated(i, me, now);
         notifier.noteAdded(me, i, n);
         return noteView(n, true, true);
     }

@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 public interface IssueRepository extends JpaRepository<Issue, Long>, JpaSpecificationExecutor<Issue> {
 
@@ -59,4 +60,20 @@ public interface IssueRepository extends JpaRepository<Issue, Long>, JpaSpecific
     long countByParentIssueId(Long parentIssueId);
 
     boolean existsByParentIssueId(Long parentIssueId);
+
+    // ------------------------------------------------------------------ phase 11: import keys + audit
+
+    Optional<Issue> findByProjectIdAndExternalKey(Long projectId, String externalKey);
+
+    @EntityGraph(attributePaths = {"project", "reporter", "handler", "category"})
+    List<Issue> findByProjectIdAndExternalKeyIn(Long projectId, Collection<String> externalKeys);
+
+    @EntityGraph(attributePaths = {"project", "reporter", "handler", "category"})
+    Page<Issue> findByAuditBackfilledFalse(Pageable pageable);
+
+    @EntityGraph(attributePaths = {"project", "reporter", "handler", "category"})
+    List<Issue> findByProjectIdOrderByIdAsc(Long projectId);
+
+    @Query("select i from Issue i where i.project.id = :projectId and i.id > :afterId order by i.id asc")
+    List<Issue> findPageByProjectId(@Param("projectId") Long projectId, @Param("afterId") Long afterId, Pageable pageable);
 }

@@ -272,4 +272,170 @@ export class ApiService {
   news(projectId: number | null) { return this.http.get<M.NewsView[]>(`${this.base}/news`, { params: projectId ? { projectId } : {} }); }
   addNews(n: any) { return this.http.post<M.NewsView>(`${this.base}/news`, n); }
   deleteNews(id: number) { return this.http.delete<void>(`${this.base}/news/${id}`); }
+
+  // ---- Phase 11: advanced filters / query engine
+  executeFilter(criteria: M.FilterCriteria, page = 0, size = 50) {
+    return this.http.post<M.PageResult<M.IssueSummary>>(`${this.base}/filters/execute`,
+      criteria, { params: { page, size } });
+  }
+
+  // project configuration
+  projectConfig(projectId: number) {
+    return this.http.get<M.ProjectConfigView>(`${this.base}/projects/${projectId}/config`);
+  }
+  projectConfigSection(projectId: number, section: string) {
+    return this.http.get<Record<string, any>>(`${this.base}/projects/${projectId}/config/${section}`);
+  }
+  updateProjectConfigSection(projectId: number, section: string, config: Record<string, any>) {
+    return this.http.put<Record<string, any>>(`${this.base}/projects/${projectId}/config/${section}`, config);
+  }
+  projectConfigHistory(projectId: number) {
+    return this.http.get<M.ProjectConfigHistoryView[]>(`${this.base}/projects/${projectId}/config/history`);
+  }
+
+  // board columns configuration
+  boardConfig(projectId: number, boardType?: string, personal = false) {
+    const params: Record<string, string | boolean> = { personal };
+    if (boardType) params['boardType'] = boardType;
+    return this.http.get<M.BoardConfigView>(`${this.base}/projects/${projectId}/board-config`, { params });
+  }
+  updateBoardConfig(projectId: number, form: M.BoardConfigForm, boardType?: string, personal = false) {
+    const params: Record<string, string | boolean> = { personal };
+    if (boardType) params['boardType'] = boardType;
+    return this.http.put<M.BoardConfigView>(`${this.base}/projects/${projectId}/board-config`, form, { params });
+  }
+
+  // bug aging
+  bugAgingConfig(projectId: number) {
+    return this.http.get<M.BugAgingConfig>(`${this.base}/projects/${projectId}/bug-aging/config`);
+  }
+  updateBugAgingConfig(projectId: number, config: M.BugAgingConfig) {
+    return this.http.put<M.BugAgingConfig>(`${this.base}/projects/${projectId}/bug-aging/config`, config);
+  }
+  bugAgingReport(projectId: number, query: { level?: string; issueType?: string; assignee?: string; page?: number; size?: number } = {}) {
+    const params: Record<string, string | number> = {};
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== null && v !== undefined && v !== '') params[k] = v as any;
+    }
+    return this.http.get<M.BugAgingReport>(`${this.base}/projects/${projectId}/bug-aging/report`, { params });
+  }
+
+  // issue audit trail
+  issueAudit(issueId: number) {
+    return this.http.get<M.IssueAuditView>(`${this.base}/issues/${issueId}/audit`);
+  }
+
+  // custom field rules / configuration
+  customFieldRules(fieldId: number) {
+    return this.http.get<M.CustomFieldRuleView[]>(`${this.base}/custom-fields/${fieldId}/rules`);
+  }
+  replaceCustomFieldRules(fieldId: number, forms: M.CustomFieldRuleForm[]) {
+    return this.http.put<M.CustomFieldRuleView[]>(`${this.base}/custom-fields/${fieldId}/rules`, forms);
+  }
+  deleteCustomFieldRule(fieldId: number, ruleId: number) {
+    return this.http.delete<void>(`${this.base}/custom-fields/${fieldId}/rules/${ruleId}`);
+  }
+  projectCustomFieldConfig(projectId: number) {
+    return this.http.get<M.CustomFieldConfigView[]>(`${this.base}/projects/${projectId}/custom-field-config`);
+  }
+
+  // dashboards & widgets
+  dashboards(projectId: number) {
+    return this.http.get<M.DashboardView[]>(`${this.base}/projects/${projectId}/dashboards`);
+  }
+  dashboard(id: number) {
+    return this.http.get<M.DashboardView>(`${this.base}/dashboards/${id}`);
+  }
+  createDashboard(projectId: number, form: M.DashboardForm) {
+    return this.http.post<M.DashboardView>(`${this.base}/projects/${projectId}/dashboards`, form);
+  }
+  updateDashboard(id: number, form: M.DashboardForm) {
+    return this.http.put<M.DashboardView>(`${this.base}/dashboards/${id}`, form);
+  }
+  deleteDashboard(id: number) {
+    return this.http.delete<void>(`${this.base}/dashboards/${id}`);
+  }
+  duplicateDashboard(id: number, projectId?: number | null) {
+    const params: Record<string, number> = {};
+    if (projectId) params['projectId'] = projectId;
+    return this.http.post<M.DashboardView>(`${this.base}/dashboards/${id}/duplicate`, {}, { params });
+  }
+  setDefaultDashboard(id: number, isDefault = true) {
+    return this.http.put<M.DashboardView>(`${this.base}/dashboards/${id}/default`, { isDefault });
+  }
+  updateDashboardShares(id: number, shares: M.DashboardShareForm[]) {
+    return this.http.put<M.DashboardView>(`${this.base}/dashboards/${id}/shares`, { shares });
+  }
+  updateDashboardLayout(id: number, items: M.DashboardLayoutItem[]) {
+    return this.http.put<M.DashboardView>(`${this.base}/dashboards/${id}/layout`, { items });
+  }
+  dashboardTemplates(projectId: number) {
+    return this.http.get<Record<string, any>[]>(`${this.base}/projects/${projectId}/dashboard-templates`);
+  }
+  dashboardWidgets(dashboardId: number) {
+    return this.http.get<M.DashboardWidgetView[]>(`${this.base}/dashboards/${dashboardId}/widgets`);
+  }
+  createWidget(dashboardId: number, form: M.WidgetForm) {
+    return this.http.post<M.DashboardWidgetView>(`${this.base}/dashboards/${dashboardId}/widgets`, form);
+  }
+  updateWidget(widgetId: number, form: M.WidgetForm) {
+    return this.http.put<M.DashboardWidgetView>(`${this.base}/widgets/${widgetId}`, form);
+  }
+  deleteWidget(widgetId: number) {
+    return this.http.delete<void>(`${this.base}/widgets/${widgetId}`);
+  }
+  widgetData(widgetId: number, req?: M.WidgetDataRequest) {
+    return this.http.post<M.WidgetDataResponse>(`${this.base}/widgets/${widgetId}/data`, req ?? {});
+  }
+  dashboardWidgetData(dashboardId: number, widgetId: number, req?: M.WidgetDataRequest) {
+    return this.http.post<M.WidgetDataResponse>(`${this.base}/dashboards/${dashboardId}/widgets/${widgetId}/data`, req ?? {});
+  }
+  widgetCatalog() {
+    return this.http.get<M.WidgetCatalogItem[]>(`${this.base}/widgets/catalog`);
+  }
+  queryPreview(projectId: number, req: M.QueryPreviewRequest) {
+    return this.http.post<M.QueryPreviewResponse>(`${this.base}/projects/${projectId}/query/preview`, req);
+  }
+
+  // Excel templates / export
+  importTemplate(projectId: number, sample = false) {
+    return this.http.get(`${this.base}/projects/${projectId}/import/template`,
+      { params: { sample }, responseType: 'blob' });
+  }
+  exportProjectWorkbook(projectId: number, opts: {
+    scope?: string; filterId?: number | null; sprintId?: number | null; epicId?: number | null;
+    issueIds?: number[]; includeChildren?: boolean; includeAudit?: boolean | null;
+  } = {}) {
+    let params = new HttpParams();
+    const set = (k: string, v: unknown) => { if (v !== null && v !== undefined && v !== '') params = params.set(k, String(v)); };
+    set('scope', opts.scope ?? 'ALL'); set('filterId', opts.filterId);
+    set('sprintId', opts.sprintId); set('epicId', opts.epicId);
+    set('includeChildren', opts.includeChildren ?? false);
+    set('includeAudit', opts.includeAudit);
+    (opts.issueIds ?? []).forEach(id => params = params.append('issueIds', String(id)));
+    return this.http.get(`${this.base}/projects/${projectId}/export/excel`, { params, responseType: 'blob' });
+  }
+  importPreview(projectId: number, file: File, mode: string) {
+    const fd = new FormData();
+    fd.append('file', file);
+    return this.http.post<M.ImportResultView>(`${this.base}/projects/${projectId}/import/preview`, fd,
+      { params: { mode } });
+  }
+  importExecute(projectId: number, file: File, mode: string, jobId?: number | null, idempotencyKey?: string | null) {
+    const fd = new FormData();
+    fd.append('file', file);
+    const params: Record<string, string | number> = { mode };
+    if (jobId) params['jobId'] = jobId;
+    if (idempotencyKey) params['idempotencyKey'] = idempotencyKey;
+    return this.http.post<M.ImportResultView>(`${this.base}/projects/${projectId}/import/execute`, fd, { params });
+  }
+  importJobs(projectId: number) {
+    return this.http.get<M.ImportJobView[]>(`${this.base}/projects/${projectId}/import/jobs`);
+  }
+  importJob(projectId: number, jobId: number) {
+    return this.http.get<M.ImportJobView>(`${this.base}/projects/${projectId}/import/jobs/${jobId}`);
+  }
+  importErrors(projectId: number, jobId: number) {
+    return this.http.get(`${this.base}/projects/${projectId}/import/jobs/${jobId}/errors`, { responseType: 'blob' });
+  }
 }

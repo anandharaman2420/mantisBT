@@ -24,6 +24,12 @@ import { IconComponent } from '../shared/icon.component';
         </h1>
         <p class="page-subtitle">High-level distribution summaries, velocity by developer, reporter stats, and issue aging.</p>
       </div>
+      <div class="header-actions">
+        <a routerLink="/bug-aging" class="btn-create">
+          <app-icon name="clock" size="16" />
+          <span>Detailed bug aging</span>
+        </a>
+      </div>
     </div>
 
     @if (error) {

@@ -118,9 +118,14 @@ export interface IssueQuery {
   issueType?: number | null;
 }
 
-export const ACCESS = { VIEWER: 10, REPORTER: 25, UPDATER: 40, DEVELOPER: 55, MANAGER: 70, ADMINISTRATOR: 90 };
-/** Project methodology codes (phase 7.2); labels come from /api/meta. */
-export const METHODOLOGY = { BASIC: 10, SCRUM: 20, KANBAN: 30 } as const;
+export { ACCESS, METHODOLOGY } from './project-access.logic';
+
+export interface QueryCondition {
+  field: string;
+  operator: string;
+  value: string;
+  join?: string;
+}
 
 export interface FilterCriteria {
   projectId?: number | null;
@@ -136,6 +141,36 @@ export interface FilterCriteria {
   sortBy?: string;
   dir?: string;
   advanced?: string;
+  issueTypes?: number[] | null;
+  statusCategories?: string[] | null;
+  epicId?: number | null;
+  parentIssueId?: number | null;
+  sprintId?: number | null;
+  release?: string | null;
+  assigneeIds?: number[] | null;
+  reporterIds?: number[] | null;
+  priorities?: number[] | null;
+  severities?: number[] | null;
+  customFields?: Record<string, string> | null;
+  createdFrom?: string | null;
+  createdTo?: string | null;
+  updatedFrom?: string | null;
+  updatedTo?: string | null;
+  resolvedFrom?: string | null;
+  resolvedTo?: string | null;
+  dueFrom?: string | null;
+  dueTo?: string | null;
+  lastStatusChangeFrom?: string | null;
+  lastStatusChangeTo?: string | null;
+  ageMinDays?: number | null;
+  ageMaxDays?: number | null;
+  ageReference?: string | null;
+  storyPointsMin?: number | null;
+  storyPointsMax?: number | null;
+  labels?: string[] | null;
+  conditions?: QueryCondition[] | null;
+  columns?: string[] | null;
+  issueType?: number | null;
 }
 
 export interface SavedFilterView {
@@ -146,6 +181,8 @@ export interface SavedFilterView {
   user: UserRef;
   isPublic: boolean;
   criteria: FilterCriteria;
+  editable?: boolean;
+  shared?: boolean;
 }
 
 export interface SavedFilterForm {
@@ -272,3 +309,134 @@ export interface ReportsOverviewView {
   epics: EpicProgressView[]; releases: ReleaseProgressView[];
   workload: DeveloperWorkloadView; history: AgileHistoryView;
 }
+
+// ---- Phase 11: advanced filters, project config, board columns, bug aging, audit, dashboards, import/export
+export interface ProjectConfigView {
+  projectId: number;
+  board: Record<string, any>;
+  filter: Record<string, any>;
+  customFields: Record<string, any>;
+  bugAging: Record<string, any>;
+  audit: Record<string, any>;
+  dashboardDefaults: Record<string, any>;
+  importExport: Record<string, any>;
+  statusCategories: Record<string, any>;
+  reportVisibility: Record<string, any>;
+  updatedAt: string | null;
+  updatedBy: UserRef | null;
+}
+export interface ProjectConfigHistoryView {
+  id: number; section: string; oldValue: string | null; newValue: string | null;
+  changedBy: UserRef | null; changedAt: string;
+}
+export interface BoardColumnConfig {
+  id: number | null; name: string; position: number; statusIds: number[];
+  statusCategory: string | null; wipLimit: number | null; hidden: boolean;
+  filter: Record<string, any> | null; cardFields: string[] | null;
+}
+export interface BoardConfigView { projectId: number; boardType: string; columns: BoardColumnConfig[]; }
+export interface BoardColumnForm {
+  id?: number | null; name: string; position?: number; statusIds: number[];
+  statusCategory?: string | null; wipLimit?: number | null; hidden?: boolean;
+  filter?: Record<string, any> | null; cardFields?: string[] | null;
+}
+export interface BoardConfigForm { boardType?: string; columns: BoardColumnForm[]; }
+
+export interface BugAgingConfig {
+  warningDays: number; highDays: number; criticalDays: number; reference: string;
+  issueTypes: number[]; priorities: number[]; statusCategories: string[]; includeReopened: boolean;
+}
+export interface BugAgingItem {
+  issueId: number; summary: string; issueType: number; typeLabel: string;
+  status: number; statusLabel: string; priority: number; priorityLabel: string;
+  assignee: string; ageDays: number; level: string; dueDate: string | null; referenceDate: string | null;
+}
+export interface BugAgingReport {
+  projectId: number; config: BugAgingConfig; total: number; byLevel: Record<string, number>;
+  items: BugAgingItem[]; page: number; size: number;
+}
+export interface IssueAuditView {
+  issueId: number;
+  timestamps: Record<string, string | null>;
+  users: Record<string, string | null>;
+}
+export interface CustomFieldRuleView {
+  id: number | null; fieldId: number; issueType: number; required: boolean; visible: boolean;
+  editable: boolean; editAccessLevel: number; sequence: number; defaultValue: string | null;
+}
+export interface CustomFieldRuleForm {
+  id?: number | null; issueType: number; required?: boolean; visible?: boolean; editable?: boolean;
+  editAccessLevel?: number; sequence?: number; defaultValue?: string | null;
+}
+export interface CustomFieldConfigView {
+  fieldId: number; name: string; description: string; type: number; possibleValues: string | null;
+  defaultValue: string | null; accessLevelR: number; accessLevelRw: number; filterBy: boolean;
+  rules: CustomFieldRuleView[];
+}
+
+export interface DashboardShareView { id: number; user: UserRef; accessLevel: number; canEdit: boolean; }
+export interface DashboardShareForm { userId: number; accessLevel?: number; canEdit?: boolean; }
+export interface DashboardView {
+  id: number; projectId: number; projectName: string; owner: UserRef | null; name: string;
+  description: string | null; visibility: string; viewAccessLevel: number; isDefault: boolean;
+  layoutJson: string | null; templateKey: string | null; createdAt: string; updatedAt: string;
+  canEdit: boolean; canDelete: boolean; shares: DashboardShareView[]; widgetCount: number;
+}
+export interface DashboardForm {
+  name: string; description?: string | null; visibility?: string; viewAccessLevel?: number | null;
+  isDefault?: boolean; layoutJson?: string | null; templateKey?: string | null;
+}
+export interface DashboardWidgetView {
+  id: number; dashboardId: number; widgetType: string; title: string;
+  query: Record<string, any> | null; visualization: string; config: Record<string, any> | null;
+  position: number; width: number; height: number; refreshSeconds: number | null;
+}
+export interface WidgetForm {
+  widgetType: string; title: string; query?: Record<string, any> | null; visualization?: string;
+  config?: Record<string, any> | null; position?: number; width?: number; height?: number;
+  refreshSeconds?: number | null;
+}
+export interface DashboardLayoutItem { widgetId: number; position?: number; width?: number; height?: number; }
+export interface GroupValue { key: string; label: string; count: number; sum: number; avg: number; }
+export interface SeriesPoint { bucket: string; created: number; resolved: number; count: number; sum: number; }
+export interface WidgetDataRequest {
+  query?: Record<string, any> | null; groupBy?: string; metric?: string; metrics?: string[];
+  visualization?: string; dateRange?: string; maxRows?: number; page?: number; size?: number;
+  sortBy?: string; sortDir?: string; columns?: string[];
+}
+export interface WidgetDataResponse {
+  widgetType: string; visualization: string; total: number; value: any; groups: GroupValue[];
+  series: SeriesPoint[]; rows: IssueSummary[]; columns: string[]; warning: string | null;
+}
+export interface WidgetCatalogItem {
+  key: string; label: string; category: string; widgetType: string; visualization: string;
+  description: string; defaultQuery: Record<string, any> | null; defaultConfig: Record<string, any> | null;
+}
+export interface QueryPreviewRequest {
+  criteria: FilterCriteria; groupBy?: string; metric?: string; dateRange?: string; size?: number;
+}
+export interface QueryPreviewResponse {
+  count: number; groups: GroupValue[]; sample: IssueSummary[]; warning: string | null;
+}
+
+export interface ImportRowIssue {
+  sheet: string; row: number; field: string; message: string; severity: string;
+  externalKey: string | null;
+}
+export interface ImportRecordView {
+  sheet: string; row: number; externalKey: string; action: string; title: string;
+  parentKey: string | null; issueType: string; messages: string[];
+}
+export interface ImportReport {
+  totalRows: number; valid: number; create: number; update: number; skip: number; reject: number;
+  byType: Record<string, number>; errors: ImportRowIssue[]; warnings: ImportRowIssue[];
+  records: ImportRecordView[]; duplicateKeys: string[]; missingParents: string[];
+  assigneeMappings: string[]; templateVersion: string;
+}
+export interface ImportJobView {
+  id: number; projectId: number; filename: string | null; mode: string; status: string;
+  totalRows: number; newCount: number; updatedCount: number; skippedCount: number;
+  failedCount: number; createdAt: string | null; startedAt: string | null;
+  finishedAt: string | null; errorMessage: string | null; report: ImportReport | null;
+}
+export interface ImportResultView { job: ImportJobView; report: ImportReport; }

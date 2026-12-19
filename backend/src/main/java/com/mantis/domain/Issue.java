@@ -12,13 +12,18 @@ import java.util.Set;
  * (description / steps_to_reproduce / additional_information live here).
  * Mantis stored "0" for "no handler"; here handler is simply NULL.
  */
-@Entity @Table(name = "mantis_bug_table", indexes = {
+@Entity @Table(name = "mantis_bug_table",
+        uniqueConstraints = @UniqueConstraint(name = "uk_bug_project_external_key", columnNames = {"project_id", "external_key"}),
+        indexes = {
         @Index(name = "idx_bug_status", columnList = "status"),
         @Index(name = "idx_bug_project", columnList = "project_id"),
         @Index(name = "idx_bug_fixed_in_version", columnList = "fixed_in_version"),
         @Index(name = "idx_bug_issue_type", columnList = "issue_type"),
         @Index(name = "idx_bug_parent", columnList = "parent_issue_id"),
-        @Index(name = "idx_bug_epic", columnList = "epic_id")})
+        @Index(name = "idx_bug_epic", columnList = "epic_id"),
+        @Index(name = "idx_bug_external_key", columnList = "external_key"),
+        @Index(name = "idx_bug_last_status_change", columnList = "last_status_change"),
+        @Index(name = "idx_bug_resolved_date", columnList = "resolved_date")})
 @Getter @Setter @NoArgsConstructor
 public class Issue {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
@@ -64,6 +69,25 @@ public class Issue {
     @Column(name = "due_date") private LocalDate dueDate;
     /** Product backlog ordering position (lower = higher priority in backlog). */
     @Column(name = "backlog_rank") private Integer backlogRank;
+
+    // ------------------------------------------------------------------ phase 11: stable key + audit columns
+    /** Stable external key used by Excel import/export (null for issues never imported/exported). */
+    @Column(name = "external_key", length = 128) private String externalKey;
+    @Column(name = "last_status_change") private Instant lastStatusChange;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "last_status_change_by_id") private User lastStatusChangeBy;
+    @Column(name = "assigned_date") private Instant assignedDate;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "assigned_by_id") private User assignedBy;
+    @Column(name = "resolved_date") private Instant resolvedDate;
+    @Column(name = "closed_date") private Instant closedDate;
+    @Column(name = "reopened_date") private Instant reopenedDate;
+    @Column(name = "fixed_date") private Instant fixedDate;
+    @Column(name = "sprint_added_date") private Instant sprintAddedDate;
+    @Column(name = "sprint_removed_date") private Instant sprintRemovedDate;
+    @Column(name = "last_comment_date") private Instant lastCommentDate;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "last_updated_by_id") private User lastUpdatedBy;
+    /** Internal marker so the one-time history backfill visits each issue exactly once. */
+    @Column(name = "audit_backfilled", nullable = false, columnDefinition = "boolean default false")
+    private boolean auditBackfilled = false;
 
     /** mantis_bug_tag_table */
     @ManyToMany

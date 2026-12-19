@@ -13,6 +13,12 @@ public interface SavedFilterRepository extends JpaRepository<SavedFilter, Long> 
     @EntityGraph(attributePaths = {"user", "project"})
     Optional<SavedFilter> findByIdAndUserId(Long id, Long userId);
 
+    @EntityGraph(attributePaths = {"user", "project"})
+    List<SavedFilter> findByProjectIdAndIsPublicTrueOrderByNameAsc(Long projectId);
+
+    @EntityGraph(attributePaths = {"user", "project"})
+    List<SavedFilter> findByIdAndIsPublicTrue(Long id);
+
     void deleteByProjectId(Long projectId);
     void deleteByUserId(Long userId);
 }

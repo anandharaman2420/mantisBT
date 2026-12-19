@@ -14,7 +14,7 @@ import { IconComponent } from '../shared/icon.component';
   <div class="custom-fields-page">
     <div class="page-header">
       <div>
-        <h1 class="page-title">Custom Fields</h1>
+        <h1 class="page-title">Field Definitions</h1>
         <p class="page-subtitle">Configure custom metadata, input validation rules, and associate fields with projects.</p>
       </div>
     </div>
@@ -143,7 +143,7 @@ import { IconComponent } from '../shared/icon.component';
     <!-- Table of Fields -->
     <div class="panel table-panel">
       <div class="panel-header" style="padding: 16px 20px 12px; margin-bottom:0">
-        <h2>Defined Custom Fields ({{ list.length }})</h2>
+        <h2>Available field definitions ({{ list.length }})</h2>
       </div>
 
       <div class="table-responsive">
