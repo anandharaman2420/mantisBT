@@ -9,7 +9,7 @@ import {
   ImportJobView, ImportReport, ImportResultView, IssueSummary, SavedFilterView, SprintSummaryView
 } from '../core/models';
 import { IconComponent } from '../shared/icon.component';
-import { importActionLabel, summarizeImportReport } from './phase11.logic';
+import { importActionLabel, summarizeImportReport } from './project-features.logic';
 
 /** Phase 11: editable Excel templates, scoped export, preview/execute import with job tracking. */
 @Component({

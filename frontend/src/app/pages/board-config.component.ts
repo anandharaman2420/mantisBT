@@ -5,7 +5,7 @@ import { AuthService } from '../core/auth.service';
 import { errMsg } from '../core/auth.interceptor';
 import { BoardConfigView, BoardColumnConfig, BoardColumnForm, BoardConfigForm } from '../core/models';
 import { IconComponent } from '../shared/icon.component';
-import { emptyColumn, moveItem, parseJsonField } from './phase11.logic';
+import { emptyColumn, moveItem, parseJsonField } from './project-features.logic';
 
 interface EditableColumn extends BoardColumnConfig {
   cardText: string;

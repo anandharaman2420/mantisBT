@@ -1,6 +1,6 @@
 import { AfterViewInit, Component, ElementRef, Input, OnChanges, OnDestroy, ViewChild, inject } from '@angular/core';
 import * as echarts from 'echarts';
-import type { ChartOption } from '../pages/phase11.logic';
+import type { ChartOption } from '../pages/project-features.logic';
 
 /** Thin ECharts wrapper (the single chart library for Phase 11 dashboards/widgets). */
 @Component({

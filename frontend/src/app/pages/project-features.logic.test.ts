@@ -6,7 +6,7 @@ import {
   collectConfigFields, configFields, defaultWidgetBuilder, emptyColumn, hasChartData,
   importActionLabel, layoutItems, moveItem, nextWidgetPosition, parseJsonField, prettyJson,
   summarizeImportReport, toBoardConfigForm
-} from './phase11.logic.ts';
+} from './project-features.logic.ts';
 import {
   canImportProjectData, canViewProjectImportHistory, hasProjectRole, supportsAgileProject
 } from '../core/project-access.logic.ts';

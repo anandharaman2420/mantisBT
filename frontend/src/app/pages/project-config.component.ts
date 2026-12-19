@@ -9,7 +9,7 @@ import { errMsg } from '../core/auth.interceptor';
 import { ProjectConfigHistoryView, ProjectConfigView } from '../core/models';
 import { IconComponent } from '../shared/icon.component';
 import { CollapsiblePanelComponent } from '../shared/collapsible-panel.component';
-import { ConfigField, collectConfigFields, configFields, prettyJson } from './phase11.logic';
+import { ConfigField, collectConfigFields, configFields, prettyJson } from './project-features.logic';
 
 interface SectionDef { key: string; label: string; hint: string; }
 

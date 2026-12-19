@@ -30,12 +30,12 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 
-/** Phase 11: custom dashboards, widgets, sharing/layout, templates and query preview. */
+/** Custom dashboards, widgets, sharing/layout, templates and query preview. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class Phase11DashboardIntegrationTest {
+class CustomDashboardIntegrationTest {
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",

@@ -3,7 +3,7 @@ import type {
   GroupValue, ImportReport, SeriesPoint, WidgetDataResponse
 } from '../core/models';
 
-/** Phase 11 pure helpers shared by the dashboard builder, config/import pages and unit tests. */
+/** Pure helpers shared by project settings, dashboards, imports and reports. */
 
 export interface ChartOption {
   [key: string]: any;

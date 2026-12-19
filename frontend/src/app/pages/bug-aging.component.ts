@@ -7,7 +7,7 @@ import { AuthService } from '../core/auth.service';
 import { errMsg } from '../core/auth.interceptor';
 import { BugAgingConfig, BugAgingReport } from '../core/models';
 import { IconComponent } from '../shared/icon.component';
-import { agingLevelClass } from './phase11.logic';
+import { agingLevelClass } from './project-features.logic';
 
 /** Phase 11: configurable bug aging thresholds, reference date, filtered report and widgets source. */
 @Component({

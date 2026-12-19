@@ -6,7 +6,7 @@ import { errMsg } from '../core/auth.interceptor';
 import { CustomFieldConfigView, CustomFieldRuleForm, CustomFieldRuleView } from '../core/models';
 import { ACCESS, hasProjectRole } from '../core/project-access.logic';
 import { IconComponent } from '../shared/icon.component';
-import { moveItem } from './phase11.logic';
+import { moveItem } from './project-features.logic';
 
 /** Phase 11: per-issue-type custom field rules (required/visible/editable/order/role/default). */
 @Component({

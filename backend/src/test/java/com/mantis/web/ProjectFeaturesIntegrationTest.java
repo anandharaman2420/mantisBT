@@ -37,12 +37,12 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 
-/** Phase 11: project config, board columns, bug aging, audit columns, custom field rules and advanced filters. */
+/** Project configuration, board columns, bug aging, audit, custom-field rules and filters. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class Phase11ConfigFilterIntegrationTest {
+class ProjectFeaturesIntegrationTest {
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",

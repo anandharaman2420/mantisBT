@@ -15,7 +15,7 @@ import { IconComponent } from '../shared/icon.component';
 import {
   buildChartOption, buildWidgetForm, chartTypeFor, defaultWidgetBuilder, hasChartData,
   layoutItems, moveItem, nextWidgetPosition, WidgetBuilderState
-} from './phase11.logic';
+} from './project-features.logic';
 
 /** Phase 11: Azure DevOps-style custom dashboards, reusable query widgets and ECharts rendering. */
 @Component({
