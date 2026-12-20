@@ -73,12 +73,26 @@ public class BugAgingService {
         return CRITICAL;
     }
 
-    public BugAgingReport report(User me, Long projectId, String level, String issueType, String assignee,
-                                 int page, int size) {
-        Project p = access.projectOrThrow(projectId);
-        access.require(me, p, Lookups.VIEWER);
+    /**
+     * Aging for one visible issue using the same project configuration, eligibility rules and
+     * age/level calculation as the project report.
+     */
+    public IssueAgingView issueAging(User me, Long issueId) {
+        Issue i = issueService.getVisible(me, issueId);
+        Project p = i.getProject();
         BugAgingConfig cfg = config.bugAgingConfigForProject(p);
-        Instant now = Instant.now();
+        Set<Integer> allowedStatuses = allowedStatuses(p.getId(), cfg);
+        if (!isEligible(i, allowedStatuses, cfg)) {
+            return new IssueAgingView(i.getId(), p.getId(), false, null, null,
+                    i.getDueDate(), null, cfg);
+        }
+        Instant ref = referenceDate(i, cfg);
+        int age = ageDays(ref, Instant.now());
+        return new IssueAgingView(i.getId(), p.getId(), true, levelFor(age, cfg), age,
+                i.getDueDate(), ref, cfg);
+    }
+
+    private Set<Integer> allowedStatuses(Long projectId, BugAgingConfig cfg) {
         Map<Integer, StatusCategory> categories = config.effectiveStatusCategories(projectId);
         Set<Integer> allowedStatuses = new LinkedHashSet<>();
         for (Map.Entry<Integer, StatusCategory> e : categories.entrySet()) {
@@ -88,6 +102,28 @@ public class BugAgingService {
             }
         }
         if (allowedStatuses.isEmpty()) allowedStatuses.addAll(Lookups.STATUS.keySet());
+        return allowedStatuses;
+    }
+
+    /** Same eligibility rules as the report query: issue type, priority, status category and reopened filter. */
+    public static boolean isEligible(Issue i, Set<Integer> allowedStatuses, BugAgingConfig cfg) {
+        if (cfg.issueTypes() != null && !cfg.issueTypes().isEmpty()
+                && !cfg.issueTypes().contains(i.getIssueType())) return false;
+        if (cfg.priorities() != null && !cfg.priorities().isEmpty()
+                && !cfg.priorities().contains(i.getPriority())) return false;
+        if (!allowedStatuses.contains(i.getStatus())) return false;
+        if (Boolean.FALSE.equals(cfg.includeReopened())
+                && i.getResolution() == Lookups.RES_REOPENED) return false;
+        return true;
+    }
+
+    public BugAgingReport report(User me, Long projectId, String level, String issueType, String assignee,
+                                 int page, int size) {
+        Project p = access.projectOrThrow(projectId);
+        access.require(me, p, Lookups.VIEWER);
+        BugAgingConfig cfg = config.bugAgingConfigForProject(p);
+        Instant now = Instant.now();
+        Set<Integer> allowedStatuses = allowedStatuses(projectId, cfg);
 
         String wantedLevel = level == null || level.isBlank() ? null : level.trim().toUpperCase(Locale.ROOT);
         if (wantedLevel != null && !LEVELS.contains(wantedLevel))

@@ -458,6 +458,159 @@ class ProjectFeaturesIntegrationTest {
         assertThat(noReopen.get("total").asInt()).isEqualTo(1);
     }
 
+    @Test
+    void issueAgingMatchesReportRulesProjectConfigAndVisibility() throws Exception {
+        Long pid = publicProject(Lookups.METHOD_SCRUM);
+        Long otherPid = publicProject(Lookups.METHOD_SCRUM);
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+
+        Map<String, Object> cfg = new LinkedHashMap<>();
+        cfg.put("warningDays", 8); cfg.put("highDays", 15); cfg.put("criticalDays", 31);
+        cfg.put("reference", "DUE_DATE"); cfg.put("issueTypes", List.of(Lookups.TYPE_BUG));
+        cfg.put("priorities", List.of(40, 50, 60));
+        cfg.put("statusCategories", List.of("TO_DO", "IN_PROGRESS"));
+        cfg.put("includeReopened", true);
+        assertThat(putJson(managerToken, "/api/projects/" + pid + "/bug-aging/config", cfg)
+                .getResponse().getStatus()).isEqualTo(200);
+
+        Map<String, Object> otherCfg = new LinkedHashMap<>(cfg);
+        otherCfg.put("warningDays", 2); otherCfg.put("highDays", 5); otherCfg.put("criticalDays", 10);
+        assertThat(putJson(managerToken, "/api/projects/" + otherPid + "/bug-aging/config", otherCfg)
+                .getResponse().getStatus()).isEqualTo(200);
+
+        Long normal = createIssue(devToken, pid, "Aging normal", Map.of(
+                "issueType", Lookups.TYPE_BUG, "priority", 50,
+                "dueDate", today.minusDays(7).toString()));
+        Long warning = createIssue(devToken, pid, "Aging warning boundary", Map.of(
+                "issueType", Lookups.TYPE_BUG, "priority", 50,
+                "dueDate", today.minusDays(8).toString()));
+        Long high = createIssue(devToken, pid, "Aging high boundary", Map.of(
+                "issueType", Lookups.TYPE_BUG, "priority", 50,
+                "dueDate", today.minusDays(15).toString()));
+        Long critical = createIssue(devToken, pid, "Aging critical boundary", Map.of(
+                "issueType", Lookups.TYPE_BUG, "priority", 50,
+                "dueDate", today.minusDays(31).toString()));
+        Long sameDateInProject = createIssue(devToken, pid, "Aging same date other thresholds", Map.of(
+                "issueType", Lookups.TYPE_BUG, "priority", 50,
+                "dueDate", today.minusDays(6).toString()));
+        Long otherProjectIssue = createIssue(devToken, otherPid, "Aging other project thresholds", Map.of(
+                "issueType", Lookups.TYPE_BUG, "priority", 50,
+                "dueDate", today.minusDays(6).toString()));
+        Long task = createIssue(devToken, pid, "Aging task ineligible", Map.of(
+                "issueType", Lookups.TYPE_TASK, "priority", 60,
+                "dueDate", today.minusDays(40).toString()));
+        Long lowPriority = createIssue(devToken, pid, "Aging low priority ineligible", Map.of(
+                "issueType", Lookups.TYPE_BUG, "priority", 10,
+                "dueDate", today.minusDays(40).toString()));
+
+        JsonNode report = tree(getJson(viewerToken, "/api/projects/" + pid + "/bug-aging/report?size=200"));
+        Map<Long, JsonNode> reportItems = new LinkedHashMap<>();
+        for (JsonNode item : report.get("items")) reportItems.put(item.get("issueId").asLong(), item);
+
+        Map<Long, String> expectedLevels = new LinkedHashMap<>();
+        expectedLevels.put(normal, "NORMAL");
+        expectedLevels.put(warning, "WARNING");
+        expectedLevels.put(high, "HIGH");
+        expectedLevels.put(critical, "CRITICAL");
+        expectedLevels.put(sameDateInProject, "NORMAL");
+        for (Map.Entry<Long, String> e : expectedLevels.entrySet()) {
+            MvcResult res = getJson(viewerToken, "/api/issues/" + e.getKey() + "/aging");
+            assertThat(res.getResponse().getStatus()).isEqualTo(200);
+            JsonNode aging = tree(res);
+            assertThat(aging.get("eligible").asBoolean()).isTrue();
+            assertThat(aging.get("level").asText()).isEqualTo(e.getValue());
+            assertThat(aging.get("ageDays").asInt()).isEqualTo(
+                    switch (e.getValue()) {
+                        case "NORMAL" -> e.getKey().equals(sameDateInProject) ? 6 : 7;
+                        case "WARNING" -> 8;
+                        case "HIGH" -> 15;
+                        default -> 31;
+                    });
+            assertThat(aging.get("config").get("warningDays").asInt()).isEqualTo(8);
+            assertThat(aging.get("config").get("reference").asText()).isEqualTo("DUE_DATE");
+            JsonNode reportItem = reportItems.get(e.getKey());
+            assertThat(reportItem).as("report includes " + e.getKey()).isNotNull();
+            assertThat(aging.get("level").asText()).isEqualTo(reportItem.get("level").asText());
+            assertThat(aging.get("ageDays").asInt()).isEqualTo(reportItem.get("ageDays").asInt());
+            assertThat(aging.get("referenceDate").asText()).isEqualTo(reportItem.get("referenceDate").asText());
+        }
+
+        // ineligible issues have an explicit non-tracked response, matching the report exclusion
+        for (Long id : List.of(task, lowPriority)) {
+            JsonNode aging = tree(getJson(viewerToken, "/api/issues/" + id + "/aging"));
+            assertThat(aging.get("eligible").asBoolean()).isFalse();
+            assertThat(aging.get("level").isNull()).isTrue();
+            assertThat(aging.get("ageDays").isNull()).isTrue();
+            assertThat(aging.get("referenceDate").isNull()).isTrue();
+            assertThat(reportItems.containsKey(id)).isFalse();
+        }
+
+        // thresholds come from the issue's own project, not another project's configuration
+        JsonNode otherAging = tree(getJson(devToken, "/api/issues/" + otherProjectIssue + "/aging"));
+        assertThat(otherAging.get("eligible").asBoolean()).isTrue();
+        assertThat(otherAging.get("level").asText()).isEqualTo("HIGH");
+        assertThat(otherAging.get("ageDays").asInt()).isEqualTo(6);
+        assertThat(otherAging.get("config").get("warningDays").asInt()).isEqualTo(2);
+        assertThat(otherAging.get("config").get("highDays").asInt()).isEqualTo(5);
+
+        // membership visibility: outsiders get the same hiding 404 as normal issue reads
+        assertThat(getJson(outsiderToken, "/api/issues/" + warning + "/aging")
+                .getResponse().getStatus()).isEqualTo(404);
+        assertThat(mvc.perform(get("/api/issues/" + warning + "/aging")).andReturn()
+                .getResponse().getStatus()).isEqualTo(401);
+
+        // inherited child-project membership can read aging; issue comes from the child project config
+        Project child = new Project();
+        child.setName("Aging Child " + UUID.randomUUID());
+        child.setMethodology(Lookups.METHOD_SCRUM);
+        child.setViewState(Lookups.VS_PUBLIC);
+        child.setParent(projects.findById(pid).orElseThrow());
+        child.setInheritParent(true);
+        projects.save(child);
+        Long childIssue = createIssue(devToken, child.getId(), "Aging child inherited membership", Map.of(
+                "issueType", Lookups.TYPE_BUG, "priority", 50,
+                "dueDate", today.minusDays(6).toString()));
+        JsonNode childAging = tree(getJson(devToken, "/api/issues/" + childIssue + "/aging"));
+        assertThat(childAging.get("eligible").asBoolean()).isTrue();
+        assertThat(childAging.get("level").asText()).isEqualTo("NORMAL");
+
+        // reopen exclusion follows the project's includeReopened setting
+        assertThat(postJson(managerToken, "/api/issues/" + warning + "/status",
+                Map.of("status", Lookups.RESOLVED, "resolution", Lookups.RES_FIXED))
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(postJson(managerToken, "/api/issues/" + warning + "/status",
+                Map.of("status", Lookups.ASSIGNED, "resolution", Lookups.RES_REOPENED))
+                .getResponse().getStatus()).isEqualTo(200);
+        cfg.put("includeReopened", false);
+        assertThat(putJson(managerToken, "/api/projects/" + pid + "/bug-aging/config", cfg)
+                .getResponse().getStatus()).isEqualTo(200);
+        JsonNode reopenedAging = tree(getJson(viewerToken, "/api/issues/" + warning + "/aging"));
+        assertThat(reopenedAging.get("eligible").asBoolean()).isFalse();
+        JsonNode noReopenReport = tree(getJson(viewerToken, "/api/projects/" + pid + "/bug-aging/report?size=200"));
+        for (JsonNode item : noReopenReport.get("items"))
+            assertThat(item.get("issueId").asLong()).isNotEqualTo(warning);
+
+        // reference-date fallback: missing lastStatusChange falls back to dateSubmitted
+        Long fallback = createIssue(devToken, pid, "Aging fallback reference", Map.of(
+                "issueType", Lookups.TYPE_BUG, "priority", 50));
+        Issue fallbackRow = issues.findById(fallback).orElseThrow();
+        Instant submitted = Instant.now().minusSeconds(40L * 86400);
+        fallbackRow.setDateSubmitted(submitted);
+        fallbackRow.setLastStatusChange(null);
+        issues.save(fallbackRow);
+        cfg.put("reference", "LAST_STATUS_CHANGE");
+        cfg.put("includeReopened", true);
+        assertThat(putJson(managerToken, "/api/projects/" + pid + "/bug-aging/config", cfg)
+                .getResponse().getStatus()).isEqualTo(200);
+        JsonNode fallbackAging = tree(getJson(viewerToken, "/api/issues/" + fallback + "/aging"));
+        assertThat(fallbackAging.get("eligible").asBoolean()).isTrue();
+        assertThat(fallbackAging.get("level").asText()).isEqualTo("CRITICAL");
+        assertThat(fallbackAging.get("ageDays").asInt()).isGreaterThanOrEqualTo(39);
+        Instant persistedReference = Instant.parse(fallbackAging.get("referenceDate").asText());
+        assertThat(Math.abs(java.time.Duration.between(submitted, persistedReference).toMillis()))
+                .isLessThanOrEqualTo(1);
+    }
+
     // ================================================================ audit columns
 
     @Test
@@ -586,6 +739,9 @@ class ProjectFeaturesIntegrationTest {
         assertThat(taskFields.toString()).doesNotContain(name);
         JsonNode storyFields = tree(getJson(devToken, "/api/projects/" + pid + "/custom-fields?issueType=30"));
         assertThat(storyFields.toString()).contains(name, "\"value\":\"staging\"");
+        // rules exist for other types but none for Epic (and no "all" fallback): the field must not appear
+        JsonNode epicFields = tree(getJson(devToken, "/api/projects/" + pid + "/custom-fields?issueType=40"));
+        assertThat(epicFields.toString()).doesNotContain(name);
 
         // required rule enforced on create and update; hidden rule not written
         MvcResult missing = postJson(devToken, "/api/issues", Map.of("projectId", pid, "summary", "No env",
@@ -605,6 +761,10 @@ class ProjectFeaturesIntegrationTest {
         Long story = createIssue(devToken, pid, "Story default field", Map.of("issueType", Lookups.TYPE_USER_STORY));
         JsonNode storyView = tree(getJson(devToken, "/api/issues/" + story));
         assertThat(storyView.get("customFields").toString()).contains(name, "staging");
+
+        Long epic = createIssue(devToken, pid, "Epic without rule match", Map.of("issueType", Lookups.TYPE_EPIC));
+        JsonNode epicView = tree(getJson(devToken, "/api/issues/" + epic));
+        assertThat(epicView.get("customFields").toString()).doesNotContain(name);
 
         // project custom-field configuration is manager-only and includes definitions + rules
         assertThat(getJson(viewerToken, "/api/projects/" + pid + "/custom-field-config")

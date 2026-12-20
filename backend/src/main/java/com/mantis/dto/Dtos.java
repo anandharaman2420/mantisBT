@@ -87,7 +87,8 @@ public final class Dtos {
                                  @Size(max = 128) String summary, String description,
                                  Long parentIssueId, Long epicId, Integer storyPoints,
                                  String acceptanceCriteria, Integer priority, Integer severity,
-                                 Long handlerId, LocalDate startDate, LocalDate dueDate) {}
+                                 Long handlerId, LocalDate startDate, LocalDate dueDate,
+                                 Map<Long, String> customFields) {}
     /** issueType is required; parentIssueId / epicId: null = unchanged, 0 = clear. */
     public record TypeParentForm(@NotNull Integer issueType, Long parentIssueId, Long epicId) {}
     public record StoryPointsForm(Integer storyPoints) {}
@@ -393,6 +394,10 @@ public final class Dtos {
     public record BugAgingReport(Long projectId, BugAgingConfig config, int total,
                                  Map<String, Long> byLevel, List<BugAgingItem> items,
                                  int page, int size) {}
+    /** Issue-detail aging card. Ineligible issues return eligible=false and no level/age/reference. */
+    public record IssueAgingView(Long issueId, Long projectId, boolean eligible, String level,
+                                 Integer ageDays, LocalDate dueDate, Instant referenceDate,
+                                 BugAgingConfig config) {}
 
     // ---- issue audit columns
     public record IssueAuditView(Long issueId, Map<String, Instant> timestamps, Map<String, String> users) {}

@@ -40,9 +40,11 @@ export type IssueForm = Partial<{
 export type AgileKind = 'epics' | 'stories' | 'tasks' | 'subtasks';
 export interface AgileIssueBody {
   projectId: number; categoryId?: number | null; summary: string; description: string;
+  issueType?: number;
   parentIssueId?: number | null; epicId?: number | null; storyPoints?: number | null;
   acceptanceCriteria?: string | null; priority?: number; severity?: number; handlerId?: number | null;
   startDate?: string | null; dueDate?: string | null;
+  customFields?: Record<number, string>;
 }
 export interface ParentIssueView { id: number; issueType: number; typeLabel: string; summary: string;
   status: number; statusLabel: string; }
@@ -356,6 +358,11 @@ export interface BugAgingItem {
 export interface BugAgingReport {
   projectId: number; config: BugAgingConfig; total: number; byLevel: Record<string, number>;
   items: BugAgingItem[]; page: number; size: number;
+}
+export interface IssueAgingView {
+  issueId: number; projectId: number; eligible: boolean; level: string | null;
+  ageDays: number | null; dueDate: string | null; referenceDate: string | null;
+  config: BugAgingConfig;
 }
 export interface IssueAuditView {
   issueId: number;

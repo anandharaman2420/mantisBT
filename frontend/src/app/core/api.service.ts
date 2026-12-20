@@ -80,6 +80,7 @@ export class ApiService {
   updateFilter(id: number, f: M.SavedFilterForm): Observable<M.SavedFilterView> { return this.http.put<M.SavedFilterView>(`${this.base}/filters/${id}`, f); }
   deleteFilter(id: number): Observable<void> { return this.http.delete<void>(`${this.base}/filters/${id}`); }
   issue(id: number) { return this.http.get<M.IssueView>(`${this.base}/issues/${id}`); }
+  issueAging(id: number) { return this.http.get<M.IssueAgingView>(`${this.base}/issues/${id}/aging`); }
   createIssue(f: M.IssueForm) { return this.http.post<M.IssueView>(`${this.base}/issues`, f); }
   updateIssue(id: number, f: M.IssueForm) { return this.http.put<M.IssueView>(`${this.base}/issues/${id}`, f); }
   changeStatus(id: number, c: any) { return this.http.post<M.IssueView>(`${this.base}/issues/${id}/status`, c); }
@@ -143,7 +144,11 @@ export class ApiService {
   availableFields(pid: number) { return this.http.get<M.CustomFieldView[]>(`${this.base}/projects/${pid}/custom-field-links/available`); }
   linkField(pid: number, fieldId: number) { return this.http.put<void>(`${this.base}/projects/${pid}/custom-field-links`, { fieldId }); }
   unlinkField(pid: number, fieldId: number) { return this.http.delete<void>(`${this.base}/projects/${pid}/custom-field-links/${fieldId}`); }
-  reportFields(pid: number) { return this.http.get<M.IssueFieldValue[]>(`${this.base}/projects/${pid}/custom-fields`); }
+  reportFields(pid: number, issueType?: number | null) {
+    const params: Record<string, number> = {};
+    if (issueType !== null && issueType !== undefined) params['issueType'] = issueType;
+    return this.http.get<M.IssueFieldValue[]>(`${this.base}/projects/${pid}/custom-fields`, { params });
+  }
 
   // agile hierarchy (phase 7)
   agileCreate(kind: M.AgileKind, body: M.AgileIssueBody) {

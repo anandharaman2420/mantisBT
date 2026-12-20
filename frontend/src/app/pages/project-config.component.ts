@@ -28,20 +28,35 @@ interface SectionDef { key: string; label: string; hint: string; }
         </h1>
         <p class="page-subtitle">Manage settings for this project. Select a different project from the project switcher.</p>
       </div>
-      <div class="header-actions">
-        <a routerLink="/projects" class="small">Manage projects</a>
-        @if (projectId) {
-          @if (features.isAgileProject(projectId)) {
-            <a routerLink="/board-config" class="small"><app-icon name="folder-kanban" size="14" /> Board columns</a>
-          }
-          @if (canEdit()) {
-            <a routerLink="/custom-field-rules" class="small"><app-icon name="sliders" size="14" /> Custom field rules</a>
-          }
-          <button class="small" [disabled]="loading" (click)="load()">
-            <app-icon name="refresh-cw" size="14" /> Refresh
-          </button>
-        }
     </div>
+
+    @if (projectId) {
+      <nav class="settings-nav" aria-label="Project settings navigation">
+        <span class="settings-nav-label">Related settings</span>
+        <div class="settings-nav-links">
+          <a routerLink="/projects" class="settings-link">
+            <app-icon name="folder-kanban" size="15" /> Manage projects
+          </a>
+          @if (features.isAgileProject(projectId)) {
+            <a routerLink="/board-config" class="settings-link">
+              <app-icon name="folder-kanban" size="15" /> Board columns
+            </a>
+          }
+          @if (auth.isAdmin()) {
+            <a routerLink="/custom-fields" class="settings-link">
+              <app-icon name="sliders" size="15" /> Custom field rules &amp; definitions
+            </a>
+          } @else if (canEdit()) {
+            <a routerLink="/custom-field-rules" class="settings-link">
+              <app-icon name="sliders" size="15" /> Custom field rules
+            </a>
+          }
+          <button class="settings-link" type="button" [disabled]="loading" (click)="load()">
+            <app-icon name="refresh-cw" size="15" /> Refresh
+          </button>
+        </div>
+      </nav>
+    }
 
     @if (!projectId) {
       <div class="panel empty-state">
@@ -163,6 +178,57 @@ interface SectionDef { key: string; label: string; hint: string; }
   `,
   styles: [`
     .project-config-page { display: flex; flex-direction: column; gap: 6px; }
+    .settings-nav {
+      display: flex;
+      align-items: center;
+      gap: 10px 16px;
+      flex-wrap: wrap;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-xs);
+    }
+    .settings-nav-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .settings-nav-links {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .settings-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      color: var(--text-main);
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .settings-link:hover:not(:disabled) {
+      background: var(--bg-hover);
+      color: var(--primary);
+      text-decoration: none;
+    }
+    .settings-link:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
     .mobile-section-bar { display: none; margin-bottom: 10px; }
     .config-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
     @media (max-width: 900px) {
@@ -196,6 +262,12 @@ interface SectionDef { key: string; label: string; hint: string; }
     .info-banner { padding: 10px 14px; border: 1px solid var(--success-border); background: var(--success-bg); color: var(--success-text); border-radius: var(--radius-sm); margin-bottom: 12px; }
     .small-empty { padding: 16px; font-size: 12px; }
     .empty-title { font-weight: 600; margin: 8px 0 4px; }
+    @media (max-width: 640px) {
+      .settings-nav { align-items: stretch; }
+      .settings-nav-label { width: 100%; }
+      .settings-nav-links { width: 100%; }
+      .settings-link { flex: 1 1 180px; }
+    }
   `]
 })
 export class ProjectConfigComponent {

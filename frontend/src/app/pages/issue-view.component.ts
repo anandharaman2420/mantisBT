@@ -6,8 +6,10 @@ import { AuthService } from '../core/auth.service';
 import { ApiService } from '../core/api.service';
 import { errMsg } from '../core/auth.interceptor';
 import { fmtMinutes, parseTime } from '../core/time';
-import { AttachmentView, HistoryView, IssueAuditView, IssueView, NoteView, RelationshipView, UserRef } from '../core/models';
+import { AttachmentView, BugAgingConfig, HistoryView, IssueAgingView, IssueAuditView, IssueView, NoteView, RelationshipView, UserRef } from '../core/models';
 import { IconComponent } from '../shared/icon.component';
+import { agingLevelClass } from './project-features.logic';
+import { agingReferenceLabel, agingThresholdSummary } from './issue-view.logic';
 
 @Component({
   selector: 'app-issue-view',
@@ -410,6 +412,52 @@ import { IconComponent } from '../shared/icon.component';
               </div>
             </div>
           }
+
+          <!-- Bug Aging Card -->
+          <div class="panel aging-card">
+            <div class="panel-header">
+              <h2>Bug Aging</h2>
+            </div>
+            @if (agingLoading) {
+              <div class="loading-row" role="status"><span class="spinner spinner-dark"></span> Loading aging…</div>
+            } @else if (agingError) {
+              <div class="err aging-error" role="alert">
+                <app-icon name="alert-circle" size="16" />
+                <span class="aging-error-text">{{ agingError }}</span>
+                <button type="button" class="small" (click)="retryAging()">Retry</button>
+              </div>
+            } @else if (aging) {
+              @if (!aging.eligible) {
+                <div class="muted aging-not-tracked">Not tracked by this project’s aging rules.</div>
+              } @else {
+                <dl class="aging-details">
+                  <div class="aging-row">
+                    <dt>Level</dt>
+                    <dd><span class="level-badge" [class]="levelClass(aging.level)">{{ aging.level }}</span></dd>
+                  </div>
+                  <div class="aging-row">
+                    <dt>Age</dt>
+                    <dd><strong>{{ aging.ageDays }} day{{ aging.ageDays === 1 ? '' : 's' }}</strong></dd>
+                  </div>
+                  <div class="aging-row">
+                    <dt>Reference</dt>
+                    <dd>{{ referenceLabel(aging.config?.reference) }}</dd>
+                  </div>
+                  <div class="aging-row">
+                    <dt>Reference date</dt>
+                    <dd>{{ aging.referenceDate ? (aging.referenceDate | date:'yyyy-MM-dd HH:mm') : 'Not recorded' }}</dd>
+                  </div>
+                  <div class="aging-row">
+                    <dt>Due date</dt>
+                    <dd>{{ aging.dueDate || 'Not set' }}</dd>
+                  </div>
+                </dl>
+                @if (aging.config) {
+                  <div class="aging-thresholds">{{ thresholdsLabel(aging.config) }}</div>
+                }
+              }
+            }
+          </div>
 
           <!-- Attributes Sidebar Card -->
           <div class="panel attributes-card">
@@ -977,6 +1025,68 @@ import { IconComponent } from '../shared/icon.component';
       margin-bottom: 0;
     }
 
+    .aging-card {
+      margin-bottom: 0;
+    }
+    .aging-details {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 0;
+    }
+    .aging-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .aging-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+    .aging-row dt {
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+    .aging-row dd {
+      margin: 0;
+      color: var(--text-main);
+      text-align: right;
+    }
+    .aging-thresholds {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .aging-not-tracked {
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .aging-error {
+      margin: 0;
+    }
+    .aging-error-text {
+      flex: 1;
+    }
+    .level-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--bg-surface-alt);
+      color: var(--text-muted);
+    }
+    .level-badge.warning { background: var(--warning-bg); color: var(--warning-text); }
+    .level-badge.high { background: var(--warning-bg); color: var(--danger-text); }
+    .level-badge.critical { background: var(--danger-bg); color: var(--danger-text); }
+    .level-badge.normal { background: var(--success-bg); color: var(--success-text); }
+
     .attr-list {
       display: flex;
       flex-direction: column;
@@ -1300,6 +1410,10 @@ export class IssueViewComponent implements OnInit, OnChanges, OnDestroy {
   hist: HistoryView[] = [];
   audit: IssueAuditView | null = null;
   auditLoading = false;
+  aging: IssueAgingView | null = null;
+  agingLoading = false;
+  agingError = '';
+  private agingRequestSeq = 0;
   handlers: UserRef[] = [];
   showHistory = false;
   showAudit = false;
@@ -1335,6 +1449,7 @@ export class IssueViewComponent implements OnInit, OnChanges, OnDestroy {
   ngOnInit() { this.load(); }
 
   ngOnDestroy() {
+    this.agingRequestSeq++;
     this.revokePreviewUrl();
   }
 
@@ -1363,6 +1478,8 @@ export class IssueViewComponent implements OnInit, OnChanges, OnDestroy {
     if (c['id'] && !c['id'].firstChange) {
       this.i = null;
       this.error = '';
+      this.aging = null;
+      this.agingError = '';
       this.showTransfer = false;
       this.handlers = [];
       this.hist = [];
@@ -1404,6 +1521,7 @@ export class IssueViewComponent implements OnInit, OnChanges, OnDestroy {
 
   load() {
     const id = Number(this.id);
+    this.loadAging(id);
     this.api.issue(id).subscribe({
       next: i => {
         this.i = i;
@@ -1418,6 +1536,41 @@ export class IssueViewComponent implements OnInit, OnChanges, OnDestroy {
     this.api.attachments(id).subscribe(f => this.files = f);
     this.api.relationships(id).subscribe(r => this.rels = r);
     if (this.showHistory) this.api.history(id).subscribe(h => this.hist = h);
+  }
+
+  private loadAging(id: number) {
+    const requestId = ++this.agingRequestSeq;
+    this.aging = null;
+    this.agingError = '';
+    this.agingLoading = true;
+    this.api.issueAging(id).subscribe({
+      next: aging => {
+        if (requestId !== this.agingRequestSeq || Number(this.id) !== id) return;
+        this.aging = aging;
+        this.agingLoading = false;
+      },
+      error: e => {
+        if (requestId !== this.agingRequestSeq || Number(this.id) !== id) return;
+        this.agingLoading = false;
+        this.agingError = errMsg(e);
+      }
+    });
+  }
+
+  retryAging() {
+    this.loadAging(Number(this.id));
+  }
+
+  levelClass(level: string | null | undefined): string {
+    return agingLevelClass(level);
+  }
+
+  referenceLabel(reference: string | null | undefined): string {
+    return agingReferenceLabel(reference);
+  }
+
+  thresholdsLabel(config: BugAgingConfig | null | undefined): string {
+    return agingThresholdSummary(config);
   }
 
   private fail = (e: any) => this.error = errMsg(e);

@@ -42,35 +42,39 @@ import { CollapsiblePanelComponent } from '../shared/collapsible-panel.component
           <h2>All Projects ({{ auth.projects().length }})</h2>
         </div>
 
-        <div class="table-responsive">
-          <table>
-            <thead>
-              <tr>
-                <th>Project Name</th>
-                <th>Methodology</th>
-                <th>Status</th>
-                <th>Visibility</th>
-                <th class="right">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (o of auth.projectOptions(); track o.project.id) {
-                <tr [class.selected-row]="sel?.id === o.project.id">
-                  <td>
-                    <span class="project-indent-label">{{ o.label }}</span>
-                  </td>
-                  <td>{{ features.methodologyLabel(o.project.methodology) }}</td>
-                  <td>{{ auth.label('projectStatus', o.project.status) }}</td>
-                  <td>{{ auth.label('viewState', o.project.viewState) }}</td>
-                  <td class="right">
-                    @if (o.project.myAccess >= MANAGER) {
-                      <button class="small" (click)="select(o.project)">Manage</button>
-                    }
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
+        <div class="project-list" role="list" aria-label="Projects">
+          @for (o of auth.projectOptions(); track o.project.id) {
+            <div class="project-row" role="listitem" [class.selected-row]="sel?.id === o.project.id">
+              <div class="project-row-main">
+                <span class="project-indent-label">{{ o.label }}</span>
+                <span class="project-meta">
+                  <span class="meta-item">
+                    <span class="meta-label">Methodology</span>
+                    <span>{{ features.methodologyLabel(o.project.methodology) }}</span>
+                  </span>
+                  <span class="meta-item">
+                    <span class="meta-label">Status</span>
+                    <span>{{ auth.label('projectStatus', o.project.status) }}</span>
+                  </span>
+                  <span class="meta-item">
+                    <span class="meta-label">Visibility</span>
+                    <span>{{ auth.label('viewState', o.project.viewState) }}</span>
+                  </span>
+                </span>
+              </div>
+              <div class="project-row-action">
+                @if (o.project.myAccess >= MANAGER) {
+                  <button class="small manage-action" (click)="select(o.project)"
+                          [attr.aria-label]="'Manage ' + o.project.name"
+                          [attr.aria-pressed]="sel?.id === o.project.id">Manage</button>
+                }
+              </div>
+            </div>
+          } @empty {
+            <div class="empty-projects muted">
+              No projects available. @if (auth.isAdmin()) { Create one below. }
+            </div>
+          }
         </div>
 
         @if (auth.isAdmin()) {
@@ -497,7 +501,7 @@ import { CollapsiblePanelComponent } from '../shared/collapsible-panel.component
 
     .projects-grid-layout {
       display: grid;
-      grid-template-columns: minmax(300px, 1fr) minmax(0, 1.5fr);
+      grid-template-columns: minmax(320px, 0.95fr) minmax(0, 1.45fr);
       gap: 18px;
       align-items: start;
     }
@@ -507,13 +511,77 @@ import { CollapsiblePanelComponent } from '../shared/collapsible-panel.component
       min-width: 0;
     }
 
-    .selected-row td {
-      background-color: var(--primary-light) !important;
+    .project-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .project-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 10px 12px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+    }
+
+    .project-row.selected-row {
+      background: var(--primary-light);
+      border-color: var(--primary-border);
       font-weight: 500;
+    }
+
+    .project-row-main {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .project-row-action {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .manage-action { white-space: nowrap; }
+
+    .project-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 10px;
+      font-size: 11.5px;
+      font-weight: 400;
+      color: var(--text-muted);
+    }
+
+    .meta-item {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 4px;
+    }
+
+    .meta-label {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-subtle);
+    }
+
+    .empty-projects {
+      padding: 16px;
+      text-align: center;
+      font-size: 12.5px;
+      border: 1px dashed var(--border);
+      border-radius: var(--radius-sm);
     }
 
     .project-indent-label {
       font-family: inherit;
+      overflow-wrap: anywhere;
     }
 
     .create-project-card {
@@ -615,9 +683,21 @@ import { CollapsiblePanelComponent } from '../shared/collapsible-panel.component
       font-size: 13.5px;
     }
 
-    @media (max-width: 1024px) {
+    @media (max-width: 1100px) {
       .projects-grid-layout {
         grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .project-row {
+        grid-template-columns: 1fr;
+      }
+      .project-row-action {
+        justify-content: stretch;
+      }
+      .manage-action {
+        width: 100%;
       }
     }
   `]

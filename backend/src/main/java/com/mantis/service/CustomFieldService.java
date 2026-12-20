@@ -45,6 +45,11 @@ public class CustomFieldService {
         return fallback;
     }
 
+    /** True when an administrator configured rules for the field. A rule list without a match hides the field. */
+    private static boolean hasConfiguredRules(List<CustomFieldRule> fieldRules) {
+        return fieldRules != null && !fieldRules.isEmpty();
+    }
+
     private Map<Long, List<CustomFieldRule>> rulesByField(List<CustomFieldProject> ls) {
         List<Long> ids = ls.stream().map(l -> l.getField().getId()).distinct().toList();
         if (ids.isEmpty()) return Map.of();
@@ -106,11 +111,14 @@ public class CustomFieldService {
             CustomField f = l.getField();
             idx++;
             if (lvl < f.getAccessLevelR()) continue;
-            CustomFieldRule r = ruleFor(ruleMap.get(f.getId()), i.getIssueType());
+            List<CustomFieldRule> fieldRules = ruleMap.get(f.getId());
+            CustomFieldRule r = ruleFor(fieldRules, i.getIssueType());
+            if (r == null && hasConfiguredRules(fieldRules)) continue;   // configured for other issue types only
             if (r != null && !r.isVisible()) continue;
             boolean required = r != null ? r.isRequired() : f.isRequireUpdate();
-            boolean editable = lvl >= f.getAccessLevelRw() && f.isDisplayUpdate()
-                    && (r == null || (r.isEditable() && (r.getEditAccessLevel() <= 0 || lvl >= r.getEditAccessLevel())));
+            boolean editable = lvl >= f.getAccessLevelRw()
+                    && (r == null ? f.isDisplayUpdate()
+                    : (r.isEditable() && (r.getEditAccessLevel() <= 0 || lvl >= r.getEditAccessLevel())));
             int seq = r != null ? r.getSequence() : idx;
             ordered.add(new OrderedField(seq, idx, new IssueFieldValue(f.getId(), f.getName(), f.getType(),
                     vals.getOrDefault(f.getId(), ""), options(f), required, editable)));
@@ -136,12 +144,14 @@ public class CustomFieldService {
         for (CustomFieldProject l : ls) {
             CustomField f = l.getField();
             idx++;
-            CustomFieldRule r = ruleFor(ruleMap.get(f.getId()), issueType);
+            List<CustomFieldRule> fieldRules = ruleMap.get(f.getId());
+            CustomFieldRule r = ruleFor(fieldRules, issueType);
+            if (r == null && hasConfiguredRules(fieldRules)) continue;   // configured for other issue types only
             boolean visible = r != null ? r.isVisible() : f.isDisplayReport();
             if (!visible) continue;
             int minEdit = r != null && r.getEditAccessLevel() > 0 ? r.getEditAccessLevel() : 0;
-            boolean editable = lvl >= f.getAccessLevelRw() && f.isDisplayReport()
-                    && (r == null || r.isEditable()) && (minEdit <= 0 || lvl >= minEdit);
+            boolean editable = lvl >= f.getAccessLevelRw()
+                    && (r == null ? f.isDisplayReport() : (r.isEditable() && (minEdit <= 0 || lvl >= minEdit)));
             if (!editable) continue;
             String def = r != null && r.getDefaultValue() != null ? r.getDefaultValue()
                     : (f.getDefaultValue() == null ? "" : f.getDefaultValue());
@@ -190,12 +200,15 @@ public class CustomFieldService {
 
         for (CustomFieldProject l : ls) {
             CustomField f = l.getField();
-            CustomFieldRule r = ruleFor(ruleMap.get(f.getId()), i.getIssueType());
+            List<CustomFieldRule> fieldRules = ruleMap.get(f.getId());
+            CustomFieldRule r = ruleFor(fieldRules, i.getIssueType());
+            if (r == null && hasConfiguredRules(fieldRules)) continue;   // configured for other issue types only
             boolean visible = r != null ? r.isVisible() : (creating ? f.isDisplayReport() : true);
             if (!visible) continue;
             int minEdit = r != null && r.getEditAccessLevel() > 0 ? r.getEditAccessLevel() : 0;
-            boolean writable = lvl >= f.getAccessLevelRw() && (creating ? f.isDisplayReport() : f.isDisplayUpdate())
-                    && (r == null || r.isEditable()) && (minEdit <= 0 || lvl >= minEdit);
+            boolean writable = lvl >= f.getAccessLevelRw()
+                    && (r == null ? (creating ? f.isDisplayReport() : f.isDisplayUpdate())
+                    : (r.isEditable() && (minEdit <= 0 || lvl >= minEdit)));
             if (!writable) continue;
             String nv;
             if (input != null && input.containsKey(f.getId())) nv = input.get(f.getId()) == null ? "" : input.get(f.getId()).trim();
@@ -217,12 +230,15 @@ public class CustomFieldService {
         // required fields must have a value after the change (issue-type rules override the legacy flags)
         for (CustomFieldProject l : ls) {
             CustomField f = l.getField();
-            CustomFieldRule r = ruleFor(ruleMap.get(f.getId()), i.getIssueType());
+            List<CustomFieldRule> fieldRules = ruleMap.get(f.getId());
+            CustomFieldRule r = ruleFor(fieldRules, i.getIssueType());
+            if (r == null && hasConfiguredRules(fieldRules)) continue;   // configured for other issue types only
             boolean visible = r != null ? r.isVisible() : (creating ? f.isDisplayReport() : true);
             if (!visible) continue;
             int minEdit = r != null && r.getEditAccessLevel() > 0 ? r.getEditAccessLevel() : 0;
-            boolean writable = lvl >= f.getAccessLevelRw() && (creating ? f.isDisplayReport() : f.isDisplayUpdate())
-                    && (r == null || r.isEditable()) && (minEdit <= 0 || lvl >= minEdit);
+            boolean writable = lvl >= f.getAccessLevelRw()
+                    && (r == null ? (creating ? f.isDisplayReport() : f.isDisplayUpdate())
+                    : (r.isEditable() && (minEdit <= 0 || lvl >= minEdit)));
             boolean required = r != null ? r.isRequired() : (creating ? f.isRequireReport() : f.isRequireUpdate());
             if ((creating || writable) && required && current.getOrDefault(f.getId(), "").isBlank())
                 throw bad("Custom field \"" + f.getName() + "\" is required");

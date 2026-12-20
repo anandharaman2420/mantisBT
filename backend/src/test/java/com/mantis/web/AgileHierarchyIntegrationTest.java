@@ -25,6 +25,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -61,6 +62,7 @@ class AgileHierarchyIntegrationTest {
     String devToken;
     String reporterToken;
     String viewerToken;
+    String adminToken;
 
     @BeforeAll
     void setUp() throws Exception {
@@ -80,6 +82,7 @@ class AgileHierarchyIntegrationTest {
         devToken = login("agile-dev");
         reporterToken = login("agile-rep");
         viewerToken = login("agile-viewer");
+        adminToken = loginAdmin();
     }
 
     private User user(String name, int level) {
@@ -94,6 +97,13 @@ class AgileHierarchyIntegrationTest {
     private String login(String username) throws Exception {
         MvcResult r = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"" + username + "\",\"password\":\"secret1\"}")).andReturn();
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        return json.readTree(r.getResponse().getContentAsString()).get("token").asText();
+    }
+
+    private String loginAdmin() throws Exception {
+        MvcResult r = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"administrator\",\"password\":\"root\"}")).andReturn();
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
         return json.readTree(r.getResponse().getContentAsString()).get("token").asText();
     }
@@ -260,6 +270,109 @@ class AgileHierarchyIntegrationTest {
 
         MvcResult r = createRaw(devToken, "stories", body("Wrong project story", otherEpicId, null));
         assertThat(r.getResponse().getStatus()).isEqualTo(400);
+    }
+
+    // ================================================================== custom fields
+
+    @Test
+    void agileIssueCustomFieldsFollowIssueTypeRulesOnCreateAndUpdate() throws Exception {
+        // Use an isolated project so the required Epic field cannot affect other tests sharing Sample Project.
+        Project cfProject = new Project();
+        cfProject.setName("Agile CF " + UUID.randomUUID().toString().substring(0, 8));
+        cfProject.setMethodology(Lookups.METHOD_SCRUM);
+        cfProject.setViewState(Lookups.VS_PUBLIC);
+        projects.save(cfProject);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, cfProject,
+                users.findByUsername("agile-dev").orElseThrow(), Lookups.DEVELOPER);
+        long cfProjectId = cfProject.getId();
+
+        String epicFieldName = "Epic Owner-" + UUID.randomUUID().toString().substring(0, 8);
+        long epicFieldId = createField(epicFieldName, cfProjectId);
+        String bugFieldName = "Bug Only-" + UUID.randomUUID().toString().substring(0, 8);
+        long bugFieldId = createField(bugFieldName, cfProjectId);
+
+        MvcResult epicRules = mvc.perform(put("/api/custom-fields/" + epicFieldId + "/rules")
+                .header("Authorization", "Bearer " + adminToken).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(List.of(Map.of(
+                        "issueType", Lookups.TYPE_EPIC, "required", true, "visible", true,
+                        "editable", true, "editAccessLevel", Lookups.REPORTER, "sequence", 1)))))
+                .andReturn();
+        assertThat(epicRules.getResponse().getStatus()).isEqualTo(200);
+        MvcResult bugRules = mvc.perform(put("/api/custom-fields/" + bugFieldId + "/rules")
+                .header("Authorization", "Bearer " + adminToken).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(List.of(Map.of(
+                        "issueType", Lookups.TYPE_BUG, "required", false, "visible", true,
+                        "editable", true, "editAccessLevel", Lookups.REPORTER, "sequence", 1)))))
+                .andReturn();
+        assertThat(bugRules.getResponse().getStatus()).isEqualTo(200);
+
+        // The form endpoint returns only the Epic-specific field for Epic, never the Bug-only field.
+        JsonNode epicFields = json.readTree(mvc.perform(get("/api/projects/" + cfProjectId + "/custom-fields")
+                .param("issueType", String.valueOf(Lookups.TYPE_EPIC))
+                .header("Authorization", "Bearer " + devToken)).andReturn().getResponse().getContentAsString());
+        assertThat(epicFields.toString()).contains(epicFieldName, "\"required\":true");
+        assertThat(epicFields.toString()).doesNotContain(bugFieldName);
+        JsonNode bugFields = json.readTree(mvc.perform(get("/api/projects/" + cfProjectId + "/custom-fields")
+                .param("issueType", String.valueOf(Lookups.TYPE_BUG))
+                .header("Authorization", "Bearer " + devToken)).andReturn().getResponse().getContentAsString());
+        assertThat(bugFields.toString()).contains(bugFieldName);
+        assertThat(bugFields.toString()).doesNotContain(epicFieldName);
+
+        // Missing required Epic custom field is rejected by the existing custom-field service.
+        Map<String, Object> missing = new LinkedHashMap<>();
+        missing.put("projectId", cfProjectId);
+        missing.put("summary", "Epic missing custom field");
+        missing.put("description", "description of epic missing custom field");
+        MvcResult rejected = createRaw(devToken, "epics", missing);
+        assertThat(rejected.getResponse().getStatus()).isEqualTo(400);
+        assertThat(rejected.getResponse().getContentAsString()).contains("required");
+
+        Map<String, Object> supplied = new LinkedHashMap<>();
+        supplied.put("projectId", cfProjectId);
+        supplied.put("summary", "Epic with custom fields");
+        supplied.put("description", "description of epic with custom fields");
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put(String.valueOf(epicFieldId), "platform-team");
+        values.put(String.valueOf(bugFieldId), "must-not-leak");
+        supplied.put("customFields", values);
+        MvcResult createdRes = createRaw(devToken, "epics", supplied);
+        assertThat(createdRes.getResponse().getStatus())
+                .as(createdRes.getResponse().getContentAsString()).isEqualTo(200);
+        JsonNode epic = json.readTree(createdRes.getResponse().getContentAsString());
+        assertThat(epic.get("customFields").toString())
+                .contains(epicFieldName, "platform-team")
+                .doesNotContain(bugFieldName, "must-not-leak");
+
+        // Updating through the existing issue endpoint applies the same customFields payload.
+        Map<String, Object> update = Map.of("customFields", Map.of(String.valueOf(epicFieldId), "updated-team"));
+        MvcResult updatedRes = mvc.perform(put("/api/issues/" + id(epic))
+                .header("Authorization", "Bearer " + devToken).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(update))).andReturn();
+        assertThat(updatedRes.getResponse().getStatus())
+                .as(updatedRes.getResponse().getContentAsString()).isEqualTo(200);
+        JsonNode updated = json.readTree(updatedRes.getResponse().getContentAsString());
+        assertThat(updated.get("customFields").toString())
+                .contains(epicFieldName, "updated-team")
+                .doesNotContain(bugFieldName);
+    }
+
+    private long createField(String name, long project) throws Exception {
+        Map<String, Object> form = new LinkedHashMap<>();
+        form.put("name", name);
+        form.put("description", "Agile custom field");
+        form.put("type", 0);
+        form.put("accessLevelR", 10);
+        form.put("accessLevelRw", 25);
+        form.put("displayReport", true);
+        form.put("displayUpdate", true);
+        form.put("filterBy", false);
+        form.put("projectIds", List.of(project));
+        MvcResult r = mvc.perform(post("/api/custom-fields")
+                .header("Authorization", "Bearer " + adminToken).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(form))).andReturn();
+        assertThat(r.getResponse().getStatus())
+                .as(r.getResponse().getContentAsString()).isEqualTo(200);
+        return json.readTree(r.getResponse().getContentAsString()).get("id").asLong();
     }
 
     // ================================================================== permissions

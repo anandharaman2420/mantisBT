@@ -1,19 +1,26 @@
-import { Component, EventEmitter, Input, OnInit, Output, inject } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { Component, DestroyRef, EventEmitter, Input, OnInit, Output, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormControl, FormsModule } from '@angular/forms';
 import { forkJoin, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { FeatureService } from '../core/feature.service';
-import { AgileKind, IssueSummary, IssueView } from '../core/models';
+import { AgileKind, IssueFieldValue, IssueSummary, IssueView } from '../core/models';
+import { CfInputComponent } from '../shared/cf-input.component';
 import { IconComponent } from '../shared/icon.component';
+import { describeApiError } from '../pages/issue-form.logic';
+import {
+  agileSubmitDecision, customFieldErrorText, customFieldPayload, customFieldValidators,
+  mergeCustomFieldValues
+} from './agile-issue-form.logic';
 import { EDITABLE_TYPES, ISSUE_TYPE, typeInfo } from './agile-ui';
 
 /** Shared create/edit dialog for Epics, User Stories, Tasks and Subtasks. */
 @Component({
   selector: 'app-agile-issue-form',
   standalone: true,
-  imports: [FormsModule, IconComponent],
+  imports: [FormsModule, CfInputComponent, IconComponent],
   template: `
   <div class="modal-backdrop" (click)="cancel()">
     <div class="modal" (click)="$event.stopPropagation()" role="dialog" aria-modal="true">
@@ -97,6 +104,32 @@ import { EDITABLE_TYPES, ISSUE_TYPE, typeInfo } from './agile-ui';
                     placeholder="Given / When / Then, checklist, or definition of done…"></textarea>
         </div>
 
+        <div class="cf-section">
+          <h3 class="cf-title">Custom Fields</h3>
+          @if (loadingCustomFields) {
+            <div class="loading-hint" role="status"><span class="spinner spinner-dark"></span> Loading custom fields for this issue type…</div>
+          } @else if (customFieldsLoadFailed) {
+            <div class="err custom-fields-error" role="alert">
+              <app-icon name="alert-circle" size="16" />
+              <span class="cf-error-text">{{ customFieldsError }}</span>
+              <button type="button" class="small" (click)="retryCustomFields()">Retry</button>
+            </div>
+          } @else if (cfFields.length) {
+            <div class="grid2">
+              @for (f of cfFields; track f.fieldId) {
+                <div class="form-group">
+                  <app-cf-input [field]="f" [control]="cfControl(f)!" />
+                  @if (showCfError(f)) {
+                    <div class="field-error" role="alert">{{ cfErrorText(f) }}</div>
+                  }
+                </div>
+              }
+            </div>
+          } @else if (model.projectId != null) {
+            <div class="muted cf-empty">No custom fields are configured for this issue type.</div>
+          }
+        </div>
+
         <div class="grid3">
           <div class="form-group">
             <label for="agile-points">Story points</label>
@@ -133,7 +166,7 @@ import { EDITABLE_TYPES, ISSUE_TYPE, typeInfo } from './agile-ui';
         </div>
 
         <div class="modal-actions">
-          <button type="submit" class="primary" [disabled]="saving">
+          <button type="submit" class="primary" [disabled]="saving || loadingCustomFields || customFieldsLoadFailed">
             @if (saving) { <span class="spinner"></span> }
             <app-icon [name]="editIssue ? 'sliders' : 'plus-circle'" size="16" />
             <span>{{ saving ? 'Saving…' : (editIssue ? 'Save changes' : 'Create ' + typeInfo(model.issueType).label) }}</span>
@@ -161,7 +194,17 @@ import { EDITABLE_TYPES, ISSUE_TYPE, typeInfo } from './agile-ui';
       border-top: 1px solid var(--border); margin-top: 4px; }
     .spinner { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.45); border-top-color: #fff;
       border-radius: 50%; animation: spin .7s linear infinite; }
+    .spinner-dark { border-color: var(--border); border-top-color: var(--primary); }
     @keyframes spin { to { transform: rotate(360deg); } }
+    .cf-section { display: flex; flex-direction: column; gap: 8px; padding-top: 4px;
+      border-top: 1px solid var(--border); }
+    .cf-title { margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase;
+      letter-spacing: .05em; color: var(--text-muted); }
+    .cf-empty { font-size: 13px; }
+    .loading-hint { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
+    .custom-fields-error { margin: 0; }
+    .cf-error-text { flex: 1; }
+    .field-error { margin-top: 5px; font-size: 12px; color: var(--danger); }
     @media (max-width: 700px) {
       .grid2, .grid3 { grid-template-columns: 1fr; }
       .modal-backdrop { padding: 12px; }
@@ -172,6 +215,7 @@ export class AgileIssueFormComponent implements OnInit {
   auth = inject(AuthService);
   features = inject(FeatureService);
   private api = inject(ApiService);
+  private destroyRef = inject(DestroyRef);
 
   @Input() kind: AgileKind = 'epics';
   @Input() projectId: number | null = null;
@@ -190,6 +234,13 @@ export class AgileIssueFormComponent implements OnInit {
   bugs: IssueSummary[] = [];
   saving = false;
   error = '';
+  cfFields: IssueFieldValue[] = [];
+  cfControls: Record<string, FormControl<string>> = {};
+  loadingCustomFields = false;
+  customFieldsLoadFailed = false;
+  customFieldsError = '';
+  private customFieldsRequestSeq = 0;
+  private initialEditValues: Record<string, string> = {};
 
   model = {
     projectId: null as number | null,
@@ -227,12 +278,16 @@ export class AgileIssueFormComponent implements OnInit {
         startDate: i.startDate ?? '',
         dueDate: i.dueDate ?? ''
       };
+      for (const f of i.customFields ?? []) {
+        this.initialEditValues[String(f.fieldId)] = String(f.value ?? '');
+      }
     } else {
       this.model.issueType = type;
       this.model.parentIssueId = this.parentId;
       this.model.epicId = this.epicId;
     }
     this.loadOptions();
+    this.loadCustomFields();
   }
 
   private typeForKind(kind: AgileKind): number {
@@ -248,6 +303,96 @@ export class AgileIssueFormComponent implements OnInit {
     this.model.parentIssueId = null;
     this.model.epicId = null;
     this.loadOptions();
+    this.loadCustomFields();
+  }
+
+  private loadCustomFields() {
+    const pid = this.model.projectId;
+    const type = this.model.issueType;
+    const requestId = ++this.customFieldsRequestSeq;
+    if (pid == null) {
+      this.cfFields = [];
+      this.cfControls = {};
+      this.loadingCustomFields = false;
+      this.customFieldsLoadFailed = false;
+      this.customFieldsError = '';
+      this.initialEditValues = {};
+      return;
+    }
+    const previous = this.snapshotCustomFieldValues();
+    this.loadingCustomFields = true;
+    this.customFieldsLoadFailed = false;
+    this.customFieldsError = '';
+    this.api.reportFields(pid, type).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: fields => {
+        if (requestId !== this.customFieldsRequestSeq) return;
+        if (this.model.projectId !== pid || this.model.issueType !== type) return;
+        this.rebuildCustomFields(mergeCustomFieldValues(fields, previous));
+        this.initialEditValues = {};
+        this.loadingCustomFields = false;
+        this.customFieldsLoadFailed = false;
+        this.customFieldsError = '';
+      },
+      error: e => {
+        if (requestId !== this.customFieldsRequestSeq) return;
+        if (this.model.projectId !== pid || this.model.issueType !== type) return;
+        this.loadingCustomFields = false;
+        this.customFieldsLoadFailed = true;
+        this.customFieldsError = describeApiError(e) || 'Could not load custom fields for this issue type. Please try again.';
+      }
+    });
+  }
+
+  retryCustomFields() {
+    this.loadCustomFields();
+  }
+
+  private snapshotCustomFieldValues(): Record<string, string> {
+    const keys = Object.keys(this.cfControls);
+    if (!keys.length) return { ...this.initialEditValues };
+    const out: Record<string, string> = {};
+    for (const key of keys) out[key] = String(this.cfControls[key].value ?? '');
+    return out;
+  }
+
+  private rebuildCustomFields(fields: IssueFieldValue[]) {
+    const controls: Record<string, FormControl<string>> = {};
+    for (const f of fields) {
+      controls[String(f.fieldId)] = new FormControl<string>(String(f.value ?? ''), {
+        nonNullable: true,
+        validators: customFieldValidators(f)
+      });
+    }
+    this.cfFields = fields;
+    this.cfControls = controls;
+  }
+
+  cfControl(f: IssueFieldValue): FormControl<string> | null {
+    return this.cfControls[String(f.fieldId)] ?? null;
+  }
+
+  showCfError(f: IssueFieldValue): boolean {
+    const c = this.cfControl(f);
+    return !!c && c.invalid && c.touched;
+  }
+
+  cfErrorText(f: IssueFieldValue): string {
+    return customFieldErrorText(this.cfControl(f));
+  }
+
+  private hasInvalidCustomFields(): boolean {
+    return this.cfFields.some(f => {
+      const c = this.cfControl(f);
+      return !!c && c.invalid;
+    });
+  }
+
+  private markCustomFieldsTouched() {
+    for (const f of this.cfFields) this.cfControl(f)?.markAsTouched();
+  }
+
+  private customFieldPayload(): Record<number, string> {
+    return customFieldPayload(this.cfFields, this.cfControls);
   }
 
   private loadOptions() {
@@ -287,6 +432,7 @@ export class AgileIssueFormComponent implements OnInit {
     if (!this.parentOptions().some(p => p.id === this.model.parentIssueId)) {
       this.model.parentIssueId = null;
     }
+    this.loadCustomFields();
   }
 
   save() {
@@ -296,6 +442,18 @@ export class AgileIssueFormComponent implements OnInit {
     if (!this.model.description.trim()) { this.error = 'Description is required.'; return; }
     if (this.model.startDate && this.model.dueDate && this.model.dueDate < this.model.startDate) {
       this.error = 'Due date cannot be before the start date.'; return;
+    }
+    const decision = agileSubmitDecision({
+      saving: this.saving,
+      customFieldsLoading: this.loadingCustomFields,
+      customFieldsFailed: this.customFieldsLoadFailed,
+      customFieldsInvalid: this.hasInvalidCustomFields()
+    });
+    if (decision === 'ignore') return;
+    if (decision === 'blocked') {
+      this.markCustomFieldsTouched();
+      this.error = 'Please fix the highlighted custom fields.';
+      return;
     }
 
     this.saving = true;
@@ -311,7 +469,8 @@ export class AgileIssueFormComponent implements OnInit {
       priority: this.model.priority,
       severity: this.model.severity,
       startDate: this.model.startDate || null,
-      dueDate: this.model.dueDate || null
+      dueDate: this.model.dueDate || null,
+      customFields: this.customFieldPayload()
     };
 
     const request = this.editIssue

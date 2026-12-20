@@ -1,5 +1,6 @@
 import { Component, effect, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { errMsg } from '../core/auth.interceptor';
@@ -12,7 +13,7 @@ import { moveItem } from './project-features.logic';
 @Component({
   selector: 'app-custom-field-rules',
   standalone: true,
-  imports: [FormsModule, IconComponent],
+  imports: [FormsModule, RouterLink, IconComponent],
   template: `
   <div class="cf-rules-page">
     <div class="page-header">
@@ -23,11 +24,18 @@ import { moveItem } from './project-features.logic';
         </h1>
         <p class="page-subtitle">Extend existing custom fields with per-issue-type rules for required, visibility, editability, role and display order.</p>
       </div>
-      @if (projectId) {
-        <button class="small" [disabled]="loading" (click)="load()">
-          <app-icon name="refresh-cw" size="14" /> Refresh
-        </button>
-      }
+      <div class="header-actions">
+        @if (auth.isAdmin()) {
+          <a routerLink="/custom-fields" class="header-link">
+            <app-icon name="sliders" size="14" /> Edit definitions &amp; rules
+          </a>
+        }
+        @if (projectId) {
+          <button class="small" [disabled]="loading" (click)="load()">
+            <app-icon name="refresh-cw" size="14" /> Refresh
+          </button>
+        }
+      </div>
     </div>
 
     @if (!projectId) {
@@ -51,7 +59,7 @@ import { moveItem } from './project-features.logic';
           @if (loading) {
             <div class="loading-row"><span class="spinner spinner-dark"></span> Loading.</div>
           } @else if (!fields.length) {
-            <div class="muted pad">No fields are linked to this project yet. Link definitions from the Field Definitions page under Management.</div>
+            <div class="muted pad">No fields are linked to this project yet. Link definitions from the Field Definitions workspace under Management.</div>
           } @else {
             @for (f of fields; track f.fieldId) {
               <button class="field-item" [class.active]="selectedId === f.fieldId" (click)="select(f)">
@@ -89,7 +97,7 @@ import { moveItem } from './project-features.logic';
                   </button>
                 </div>
               </div>
-              <p class="muted small">Use "All issue types" for the fallback rule. Rules are evaluated with a specific issue-type rule taking precedence over the fallback.</p>
+              <p class="muted small">Use "All issue types" for the fallback rule. A specific issue-type rule takes precedence over the fallback; if rules exist and none matches an issue type, the field is hidden there. Definitions and rules can be edited together on the Field Definitions page.</p>
 
               @if (!rules.length) {
                 <div class="empty-state small-empty">No issue-type rules configured; the field uses its global defaults.</div>
@@ -166,7 +174,9 @@ import { moveItem } from './project-features.logic';
     .meta-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
     .meta-grid > div { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
     .meta-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .03em; }
-    .header-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .header-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .header-link { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-main); font-size: 12px; font-weight: 500; text-decoration: none; }
+    .header-link:hover { background: var(--bg-hover); color: var(--primary); text-decoration: none; }
     .muted.small { font-size: 12px; }
     input, select { padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-main); font: inherit; font-size: 12px; }
     input[type="checkbox"] { padding: 0; }

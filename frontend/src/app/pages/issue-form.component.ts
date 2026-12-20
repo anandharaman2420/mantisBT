@@ -97,7 +97,6 @@ interface ProjectData {
   categories: CategoryView[];
   versions: VersionView[];
   handlers: UserRef[];
-  fields: IssueFieldValue[];
   parents: IssueSummary[];
 }
 
@@ -430,7 +429,21 @@ interface ProjectData {
         </div>
 
         <!-- Section 3: Custom Fields -->
-        @if (cfFields.length) {
+        @if (loadingCustomFields) {
+          <div class="form-section">
+            <h2 class="section-title">Project Custom Fields</h2>
+            <div class="loading-hint" role="status"><span class="spinner spinner-dark"></span> Loading custom fields for this issue type…</div>
+          </div>
+        } @else if (customFieldsLoadFailed) {
+          <div class="form-section">
+            <h2 class="section-title">Project Custom Fields</h2>
+            <div class="err custom-fields-error" role="alert">
+              <app-icon name="alert-circle" size="16" />
+              <span class="err-text">{{ customFieldsError }}</span>
+              <button type="button" class="small retry-btn" (click)="retryCustomFields()">Retry</button>
+            </div>
+          </div>
+        } @else if (cfFields.length) {
           <div class="form-section">
             <h2 class="section-title">Project Custom Fields</h2>
             <div class="grid2">
@@ -622,7 +635,7 @@ interface ProjectData {
           </div>
         } @else {
           <div class="form-actions-bar">
-            <button type="submit" class="primary submit-btn" [disabled]="busy || loadingProject">
+            <button type="submit" class="primary submit-btn" [disabled]="busy || loadingProject || loadingCustomFields || customFieldsLoadFailed">
               @if (busy) {
                 <span class="spinner"></span>
               } @else {
@@ -1146,6 +1159,10 @@ export class IssueFormComponent implements OnInit {
   handlers: UserRef[] = [];
   versions: VersionView[] = [];
   cfFields: IssueFieldValue[] = [];
+  loadingCustomFields = false;
+  customFieldsError = '';
+  customFieldsLoadFailed = false;
+  private customFieldsRequestSeq = 0;
   allTags: TagView[] = [];
 
   private original: Record<string, any> = {};
@@ -1210,7 +1227,7 @@ export class IssueFormComponent implements OnInit {
     this.editing = !!this.id;
 
     this.projectLoad$.pipe(
-      tap(() => {
+      tap(pid => {
         this.loadingProject = true;
         this.categories = [];
         this.versions = [];
@@ -1218,7 +1235,14 @@ export class IssueFormComponent implements OnInit {
         this.parents = [];
         this.ctl('categoryId').disable({ emitEvent: false });
         this.ctl('handlerId').disable({ emitEvent: false });
-        if (!this.editing) this.rebuildCustomFields([]);
+        this.customFieldsRequestSeq++;
+        this.loadingCustomFields = false;
+        this.customFieldsError = '';
+        this.customFieldsLoadFailed = false;
+        if (!this.editing) {
+          this.rebuildCustomFields([]);
+          if (pid != null) this.loadCustomFields(pid, this.currentIssueType());
+        }
       }),
       switchMap(pid => this.fetchProjectData(pid)),
       takeUntilDestroyed(this.destroyRef)
@@ -1261,6 +1285,7 @@ export class IssueFormComponent implements OnInit {
         storyPoints: null, acceptanceCriteria: '', startDate: '', dueDate: ''
       }, { emitEvent: false });
       this.updateParentValidator();
+      this.reloadCustomFieldsForType();
     });
 
     const initialPid = this.auth.projectId() ?? this.auth.projects()[0]?.id ?? null;
@@ -1341,7 +1366,7 @@ export class IssueFormComponent implements OnInit {
   }
 
   private fetchProjectData(pid: number | null): Observable<ProjectData> {
-    if (pid == null) return of({ categories: [], versions: [], handlers: [], fields: [], parents: [] });
+    if (pid == null) return of({ categories: [], versions: [], handlers: [], parents: [] });
     return forkJoin({
       categories: this.features.isAgileProject(pid)
         ? of([] as CategoryView[])
@@ -1350,9 +1375,6 @@ export class IssueFormComponent implements OnInit {
       handlers: this.canAssignFor(pid)
         ? this.api.assignable(pid).pipe(catchError(() => of([] as UserRef[])))
         : of([] as UserRef[]),
-      fields: this.editing
-        ? of([] as IssueFieldValue[])
-        : this.api.reportFields(pid).pipe(catchError(() => of([] as IssueFieldValue[]))),
       parents: this.loadParentOptions(pid)
     });
   }
@@ -1376,7 +1398,6 @@ export class IssueFormComponent implements OnInit {
     this.parents = data.parents;
 
     if (!this.editing) {
-      this.rebuildCustomFields(data.fields);
       const cat = this.ctl('categoryId');
       if (!this.isAgileProject() && cat.value == null && data.categories.length)
         cat.setValue(data.categories[0].id, { emitEvent: false });
@@ -1470,6 +1491,57 @@ export class IssueFormComponent implements OnInit {
       }));
     }
     this.cfFields = fields;
+  }
+
+  /** On the create form the visible custom fields depend on both the project and the selected issue type. */
+  private reloadCustomFieldsForType() {
+    if (this.editing) return;
+    const pid = this.ctl('projectId').value;
+    if (pid == null) return;
+    this.loadCustomFields(pid, this.currentIssueType());
+  }
+
+  /** Retry the failed custom-field request for the currently selected project and issue type. */
+  retryCustomFields() {
+    if (this.editing) return;
+    const pid = this.ctl('projectId').value;
+    if (pid == null) return;
+    this.loadCustomFields(pid, this.currentIssueType());
+  }
+
+  private loadCustomFields(pid: number, type: number) {
+    const requestId = ++this.customFieldsRequestSeq;
+    const previous = this.snapshotCf();
+    this.loadingCustomFields = true;
+    this.customFieldsError = '';
+    this.customFieldsLoadFailed = false;
+    this.api.reportFields(pid, type).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: fields => {
+        if (requestId !== this.customFieldsRequestSeq) return;
+        if (this.ctl('projectId').value !== pid || this.currentIssueType() !== type) {
+          this.loadingCustomFields = false;
+          return;
+        }
+        const keepValues = fields.map(f => ({
+          ...f,
+          value: String(previous[f.fieldId] ?? '').trim() ? previous[f.fieldId] : (f.value ?? '')
+        }));
+        this.rebuildCustomFields(keepValues);
+        this.loadingCustomFields = false;
+        this.customFieldsError = '';
+        this.customFieldsLoadFailed = false;
+      },
+      error: e => {
+        if (requestId !== this.customFieldsRequestSeq) return;
+        if (this.ctl('projectId').value !== pid || this.currentIssueType() !== type) {
+          this.loadingCustomFields = false;
+          return;
+        }
+        this.loadingCustomFields = false;
+        this.customFieldsLoadFailed = true;
+        this.customFieldsError = describeApiError(e) || 'Could not load custom fields for this issue type. Please try again.';
+      }
+    });
   }
 
   // ------------------------------------------------------------------ access helpers
@@ -1619,7 +1691,13 @@ export class IssueFormComponent implements OnInit {
     }
 
     // Guard first: a double click must not clear the in-flight state or fire a second request.
-    const decision = submitDecision({ busy: this.busy, invalid: this.form.invalid, loadFailed: this.loadFailed });
+    const decision = submitDecision({
+      busy: this.busy,
+      invalid: this.form.invalid,
+      loadFailed: this.loadFailed,
+      customFieldsLoading: this.loadingCustomFields,
+      customFieldsFailed: this.customFieldsLoadFailed
+    });
     if (decision === 'ignore') return;
     this.apiError = '';
     this.success = '';
@@ -1632,11 +1710,15 @@ export class IssueFormComponent implements OnInit {
     if (this.editing) this.saveEdit(); else this.saveCreate();
   }
 
-  /** Retry the failed load in edit mode, or resubmit after a retryable save failure. */
+  /** Retry the failed load in edit mode, a failed custom-field request, or resubmit after a retryable save failure. */
   retry() {
     if (this.editing && !this.issue) {
       this.apiError = '';
       this.loadIssue();
+      return;
+    }
+    if (this.customFieldsLoadFailed) {
+      this.retryCustomFields();
       return;
     }
     this.save();

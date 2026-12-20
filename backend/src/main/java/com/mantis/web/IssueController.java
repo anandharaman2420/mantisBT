@@ -10,6 +10,7 @@ import com.mantis.security.CurrentUser;
 import com.mantis.service.IssueExtrasService;
 import com.mantis.service.IssueService;
 import com.mantis.service.Mapper;
+import com.mantis.service.BugAgingService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -39,10 +40,12 @@ public class IssueController {
     private final IssueExtrasService extras;
     private final CurrentUser current;
     private final com.mantis.service.ExportService exportService;
+    private final BugAgingService bugAging;
 
     public IssueController(IssueService issues, IssueExtrasService extras, CurrentUser current,
-                           com.mantis.service.ExportService exportService) {
-        this.issues = issues; this.extras = extras; this.current = current; this.exportService = exportService;
+                           com.mantis.service.ExportService exportService, BugAgingService bugAging) {
+        this.issues = issues; this.extras = extras; this.current = current;
+        this.exportService = exportService; this.bugAging = bugAging;
     }
 
     private static List<IssueService.AdvancedCondition> parseAdvanced(String json) {
@@ -140,6 +143,11 @@ public class IssueController {
     public IssueView get(@PathVariable Long id) {
         User me = current.get();
         return issues.view(me, issues.getVisible(me, id));
+    }
+
+    @GetMapping("/issues/{id}/aging")
+    public IssueAgingView aging(@PathVariable Long id) {
+        return bugAging.issueAging(current.get(), id);
     }
 
     @PostMapping("/issues")

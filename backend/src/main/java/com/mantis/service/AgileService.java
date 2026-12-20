@@ -75,7 +75,7 @@ public class AgileService {
                 f.priority(), f.severity(), null, null, null, null, null,
                 f.handlerId(), null, null,
                 null, null, null, null, null, null, null,
-                null, null, null, null,
+                null, null, null, f.customFields(),
                 type, f.parentIssueId(), f.epicId(), f.storyPoints(), f.acceptanceCriteria(),
                 f.startDate(), f.dueDate());
     }

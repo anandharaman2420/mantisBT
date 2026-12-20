@@ -63,8 +63,14 @@ export type SubmitDecision = 'ignore' | 'blocked' | 'submit';
  * `ignore` prevents duplicate submissions while a request is in flight (or the issue failed to load);
  * `blocked` means validation must run; `submit` means the payload is ready to send.
  */
-export function submitDecision(state: { busy: boolean; invalid: boolean; loadFailed: boolean }): SubmitDecision {
-  if (state.busy || state.loadFailed) return 'ignore';
+export function submitDecision(state: {
+  busy: boolean;
+  invalid: boolean;
+  loadFailed: boolean;
+  customFieldsLoading?: boolean;
+  customFieldsFailed?: boolean;
+}): SubmitDecision {
+  if (state.busy || state.loadFailed || state.customFieldsLoading || state.customFieldsFailed) return 'ignore';
   if (state.invalid) return 'blocked';
   return 'submit';
 }

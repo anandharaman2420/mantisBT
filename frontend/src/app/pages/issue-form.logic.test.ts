@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SelectedAttachment } from './issue-form.logic.ts';
@@ -86,6 +87,23 @@ test('submit is blocked until the form is valid, and ignored after a failed load
   assert.equal(submitDecision({ busy: false, invalid: true, loadFailed: false }), 'blocked');
   assert.equal(submitDecision({ busy: false, invalid: true, loadFailed: true }), 'ignore');
   assert.equal(submitDecision({ busy: false, invalid: false, loadFailed: false }), 'submit');
+});
+
+test('submission is blocked while custom fields are loading or failed to load', () => {
+  assert.equal(submitDecision({
+    busy: false, invalid: false, loadFailed: false, customFieldsLoading: true
+  }), 'ignore');
+  assert.equal(submitDecision({
+    busy: false, invalid: false, loadFailed: false, customFieldsFailed: true
+  }), 'ignore');
+});
+
+test('custom-field load errors are surfaced, retryable and not swallowed as an empty field list', () => {
+  const source = readFileSync(new URL('./issue-form.component.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /reportFields\([^)]*\)\.pipe\(\s*catchError/);
+  assert.match(source, /customFieldsError/);
+  assert.match(source, /retryCustomFields\(/);
+  assert.match(source, /if \(this\.customFieldsLoadFailed\)/);
 });
 
 test('edit mode validates a custom field only once the user changes it', () => {
