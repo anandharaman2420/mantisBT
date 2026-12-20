@@ -22,6 +22,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.util.HashSet;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 
 /** manage_user_*.php (administrator) + user lookups for the assign dropdown */
@@ -47,9 +50,24 @@ public class UserController {
     }
 
     @GetMapping
-    public List<UserView> list() {
+    public List<ManagedUserView> list() {
         access.requireAdmin(current.get());
-        return users.findAllByOrderByUsername().stream().map(Mapper::user).toList();
+        List<User> allUsers = users.findAllByOrderByUsername();
+        Map<Long, List<ProjectAssignmentView>> assignmentsByUser = new HashMap<>();
+        if (!allUsers.isEmpty()) {
+            projectUsers.findAllByUserIdIn(allUsers.stream().map(User::getId).toList()).stream()
+                    .map(pu -> Map.entry(pu.getUser().getId(), new ProjectAssignmentView(
+                            pu.getProject().getId(), pu.getProject().getName(), pu.getAccessLevel())))
+                    .sorted(Comparator.comparing(entry -> entry.getValue().projectName(),
+                            String.CASE_INSENSITIVE_ORDER))
+                    .forEach(entry -> assignmentsByUser
+                            .computeIfAbsent(entry.getKey(), ignored -> new ArrayList<>())
+                            .add(entry.getValue()));
+        }
+        return allUsers.stream()
+                .map(user -> Mapper.managedUser(user,
+                        assignmentsByUser.getOrDefault(user.getId(), List.of())))
+                .toList();
     }
 
     /** users who may be assigned issues (developer+) in a project */

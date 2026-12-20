@@ -2,6 +2,7 @@ package com.mantis.service;
 
 import com.mantis.domain.*;
 import com.mantis.dto.Dtos.*;
+import java.util.List;
 
 /** Entity -> DTO conversions (must be called inside a transaction: associations are lazy). */
 public final class Mapper {
@@ -14,6 +15,13 @@ public final class Mapper {
     public static UserView user(User u) {
         return new UserView(u.getId(), u.getUsername(), u.getRealname(), u.getEmail(), u.getAccessLevel(),
                 u.isEnabled(), u.isProtectedUser(), u.getDateCreated(), u.getLastVisit(), u.isEmailEnabled());
+    }
+
+    public static ManagedUserView managedUser(User u, List<ProjectAssignmentView> assignments) {
+        UserView view = user(u);
+        return new ManagedUserView(view.id(), view.username(), view.realname(), view.email(), view.accessLevel(),
+                view.enabled(), view.protectedUser(), view.dateCreated(), view.lastVisit(), view.emailEnabled(),
+                assignments);
     }
 
     public static ProjectView project(Project p, int myAccess) {

@@ -234,6 +234,16 @@ class ProjectMethodologyIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(createUser))).andReturn();
         assertThat(created.getResponse().getStatus()).as(created.getResponse().getContentAsString()).isEqualTo(200);
 
+        JsonNode adminUsers = json.readTree(mvc.perform(get("/api/users")
+                .header("Authorization", "Bearer " + adminToken)).andReturn().getResponse().getContentAsString());
+        JsonNode listedUser = java.util.stream.StreamSupport.stream(adminUsers.spliterator(), false)
+                .filter(row -> username.equals(row.path("username").asText())).findFirst().orElseThrow();
+        JsonNode listedAssignments = listedUser.path("projectAssignments");
+        assertThat(listedAssignments.findValuesAsText("projectName"))
+                .containsExactlyInAnyOrder(assignedProject.get("name").asText(), secondProject.get("name").asText());
+        assertThat(listedAssignments.findValues("accessLevel").stream().map(JsonNode::asInt).toList())
+                .containsExactlyInAnyOrder(Lookups.REPORTER, Lookups.DEVELOPER);
+
         String token = login(username, "secret1");
         JsonNode visibleProjects = json.readTree(mvc.perform(get("/api/projects")
                 .header("Authorization", "Bearer " + token)).andReturn().getResponse().getContentAsString());

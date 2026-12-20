@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { AuthService } from '../core/auth.service';
 import { ApiService } from '../core/api.service';
 import { errMsg } from '../core/auth.interceptor';
-import { UserView } from '../core/models';
+import { ManagedUserView } from '../core/models';
 import { IconComponent } from '../shared/icon.component';
 
 @Component({
@@ -129,6 +129,7 @@ import { IconComponent } from '../shared/icon.component';
               <th>Real Name</th>
               <th>Email</th>
               <th>Access Level</th>
+              <th>Projects</th>
               <th>Status</th>
               <th>Last Visit</th>
               <th class="right">Actions</th>
@@ -147,6 +148,21 @@ import { IconComponent } from '../shared/icon.component';
                 <td>{{ u.email || '–' }}</td>
                 <td>
                   <span class="access-pill">{{ auth.label('access', u.accessLevel) }}</span>
+                </td>
+                <td>
+                  @if (u.accessLevel >= 90) {
+                    <span class="project-access-badge">All projects (global admin)</span>
+                  } @else if (u.projectAssignments.length) {
+                    <div class="project-access-list">
+                      @for (assignment of u.projectAssignments; track assignment.projectId) {
+                        <span class="project-access-badge">
+                          {{ assignment.projectName }} ({{ auth.label('access', assignment.accessLevel) }})
+                        </span>
+                      }
+                    </div>
+                  } @else {
+                    <span class="muted small">No project access</span>
+                  }
                 </td>
                 <td>
                   <span class="chip" [class.s80]="u.enabled" [class.s10]="!u.enabled">
@@ -294,6 +310,25 @@ import { IconComponent } from '../shared/icon.component';
       font-weight: 500;
       color: var(--text-muted);
     }
+
+    .project-access-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      max-width: 360px;
+    }
+
+    .project-access-badge {
+      display: inline-block;
+      max-width: 100%;
+      padding: 3px 7px;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-full);
+      color: var(--text-muted);
+      font-size: 11px;
+      overflow-wrap: anywhere;
+    }
+
     @media (max-width: 1000px) {
       .form-row-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -314,7 +349,7 @@ import { IconComponent } from '../shared/icon.component';
 export class UsersComponent {
   auth = inject(AuthService);
   private api = inject(ApiService);
-  users: UserView[] = [];
+  users: ManagedUserView[] = [];
   error = '';
   f: any = this.blank();
 
@@ -335,21 +370,18 @@ export class UsersComponent {
   removeProjectAssignment(index: number) { this.f.projectAssignments.splice(index, 1); }
   load() { this.api.users().subscribe(u => this.users = u); }
   reset() { this.f = this.blank(); }
-  edit(u: UserView) {
-    this.f = { ...u, password: '', projectAssignments: [] };
-    this.api.userProjectAccess(u.id).subscribe({
-      next: assignments => {
-        if (this.f.id === u.id)
-          this.f.projectAssignments = assignments.map(a => ({ projectId: a.projectId, accessLevel: a.accessLevel }));
-      },
-      error: e => this.error = errMsg(e)
-    });
+  edit(u: ManagedUserView) {
+    this.f = {
+      ...u,
+      password: '',
+      projectAssignments: u.projectAssignments.map(a => ({ projectId: a.projectId, accessLevel: a.accessLevel }))
+    };
   }
   save() {
     const call = this.f.id ? this.api.updateUser(this.f.id, this.f) : this.api.createUser(this.f);
     call.subscribe({ next: () => { this.error = ''; this.reset(); this.load(); }, error: e => this.error = errMsg(e) });
   }
-  remove(u: UserView) {
+  remove(u: ManagedUserView) {
     if (!confirm('Delete user ' + u.username + '? (Users that reported/handled issues cannot be deleted – disable them instead.)')) return;
     this.api.deleteUser(u.id).subscribe({ next: () => this.load(), error: e => this.error = errMsg(e) });
   }

@@ -36,7 +36,7 @@ export class ApiService {
   removeMember(pid: number, userId: number) { return this.http.delete<void>(`${this.base}/projects/${pid}/members/${userId}`); }
 
   // users
-  users() { return this.http.get<M.UserView[]>(`${this.base}/users`); }
+  users() { return this.http.get<M.ManagedUserView[]>(`${this.base}/users`); }
   userProjectAccess(id: number) { return this.http.get<M.ProjectAssignmentView[]>(`${this.base}/users/${id}/project-access`); }
   assignable(projectId: number) { return this.http.get<M.UserRef[]>(`${this.base}/users/assignable`, { params: { projectId } }); }
   userLookup() { return this.http.get<M.UserRef[]>(`${this.base}/users/lookup`); }
