@@ -108,7 +108,7 @@ import { moveItem } from './project-features.logic';
                           <td>
                             <select [ngModel]="r.issueType" (ngModelChange)="r.issueType = +$event" [disabled]="!canEdit()">
                               <option [ngValue]="0">All issue types</option>
-                              @for (o of auth.options('issue_type'); track o.value) {
+                              @for (o of auth.options('issueType'); track o.value) {
                                 <option [ngValue]="o.value">{{ o.label }}</option>
                               }
                             </select>
@@ -258,7 +258,7 @@ export class CustomFieldRulesComponent {
   addRule(): void {
     if (!this.selected || !this.canEdit()) return;
     const used = new Set(this.rules.map(r => r.issueType));
-    const candidates = [0, ...this.auth.options('issue_type').map(o => o.value)];
+    const candidates = [0, ...this.auth.options('issueType').map(o => o.value)];
     const nextType = candidates.find(t => !used.has(t));
     if (nextType === undefined) { this.error = 'Every issue type already has a rule.'; return; }
     this.error = '';

@@ -55,6 +55,7 @@ class ProjectMethodologyIntegrationTest {
 
     String adminToken;
     String reporterToken;
+    Long reporterId;
 
     @BeforeAll
     void setUp() throws Exception {
@@ -67,6 +68,7 @@ class ProjectMethodologyIntegrationTest {
             u.setAccessLevel(Lookups.REPORTER);
             return users.save(u);
         });
+        reporterId = reporter.getId();
         assertThat(reporter.getId()).isNotNull();
         adminToken = login("administrator", "root");
         reporterToken = login("methodology-reporter", "secret1");
@@ -185,9 +187,108 @@ class ProjectMethodologyIntegrationTest {
     @Test
     void reporterCannotChangeMethodology() throws Exception {
         JsonNode project = createProject("Methodology Permission " + UUID.randomUUID());
+        MvcResult member = mvc.perform(put("/api/projects/" + project.get("id").asLong() + "/members")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("userId", reporterId, "accessLevel", Lookups.REPORTER))))
+                .andReturn();
+        assertThat(member.getResponse().getStatus()).isEqualTo(200);
         MvcResult r = updateMethodology(reporterToken, project.get("id").asLong(), project.get("name").asText(),
                 Lookups.METHOD_SCRUM);
         assertThat(r.getResponse().getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    void publicProjectsRequireExplicitMembership() throws Exception {
+        JsonNode unassignedProject = createProject("Membership unassigned " + UUID.randomUUID());
+        assertThat(mvc.perform(get("/api/projects/" + unassignedProject.get("id").asLong())
+                .header("Authorization", "Bearer " + reporterToken)).andReturn().getResponse().getStatus())
+                .isEqualTo(404);
+        MvcResult membership = mvc.perform(put("/api/projects/" + unassignedProject.get("id").asLong() + "/members")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("userId", reporterId, "accessLevel", Lookups.REPORTER))))
+                .andReturn();
+        assertThat(membership.getResponse().getStatus()).isEqualTo(200);
+        assertThat(mvc.perform(get("/api/projects/" + unassignedProject.get("id").asLong())
+                .header("Authorization", "Bearer " + reporterToken)).andReturn().getResponse().getStatus())
+                .isEqualTo(200);
+    }
+
+    @Test
+    void newUsersReceiveOnlySelectedProjectRoles() throws Exception {
+        JsonNode assignedProject = createProject("Membership assignment " + UUID.randomUUID());
+        JsonNode secondProject = createProject("Membership assignment 2 " + UUID.randomUUID());
+        JsonNode unassignedProject = createProject("Membership unassigned " + UUID.randomUUID());
+        String username = "project-user-" + UUID.randomUUID().toString().substring(0, 8);
+        Map<String, Object> createUser = new LinkedHashMap<>();
+        createUser.put("username", username);
+        createUser.put("email", username + "@example.com");
+        createUser.put("password", "secret1");
+        createUser.put("accessLevel", Lookups.REPORTER);
+        createUser.put("enabled", true);
+        createUser.put("projectAssignments", java.util.List.of(
+                Map.of("projectId", assignedProject.get("id").asLong(), "accessLevel", Lookups.REPORTER),
+                Map.of("projectId", secondProject.get("id").asLong(), "accessLevel", Lookups.DEVELOPER)));
+        MvcResult created = mvc.perform(post("/api/users").header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(createUser))).andReturn();
+        assertThat(created.getResponse().getStatus()).as(created.getResponse().getContentAsString()).isEqualTo(200);
+
+        String token = login(username, "secret1");
+        JsonNode visibleProjects = json.readTree(mvc.perform(get("/api/projects")
+                .header("Authorization", "Bearer " + token)).andReturn().getResponse().getContentAsString());
+        assertThat(visibleProjects).hasSize(2);
+        assertThat(java.util.stream.StreamSupport.stream(visibleProjects.spliterator(), false)
+                .map(p -> p.get("id").asLong()).toList())
+                .containsExactlyInAnyOrder(assignedProject.get("id").asLong(), secondProject.get("id").asLong());
+    }
+
+    @Test
+    void userCreationRejectsGlobalAdministratorAsAProjectRole() throws Exception {
+        JsonNode project = createProject("Invalid assignment " + UUID.randomUUID());
+        String username = "invalid-assignment-" + UUID.randomUUID().toString().substring(0, 8);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("username", username);
+        body.put("email", username + "@example.com");
+        body.put("password", "secret1");
+        body.put("accessLevel", Lookups.REPORTER);
+        body.put("projectAssignments", java.util.List.of(Map.of(
+                "projectId", project.get("id").asLong(), "accessLevel", Lookups.ADMINISTRATOR)));
+        MvcResult result = mvc.perform(post("/api/users").header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body))).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(400);
+        assertThat(users.findByUsername(username)).isEmpty();
+    }
+
+    @Test
+    void projectMembershipIsInheritedOnlyWhenConfiguredOnTheChild() throws Exception {
+        JsonNode parent = createProject("Inherited membership parent " + UUID.randomUUID());
+        MvcResult membership = mvc.perform(put("/api/projects/" + parent.get("id").asLong() + "/members")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("userId", reporterId, "accessLevel", Lookups.REPORTER))))
+                .andReturn();
+        assertThat(membership.getResponse().getStatus()).isEqualTo(200);
+
+        JsonNode inheritedChild = createChildProject(parent.get("id").asLong(), true);
+        JsonNode isolatedChild = createChildProject(parent.get("id").asLong(), false);
+        assertThat(mvc.perform(get("/api/projects/" + inheritedChild.get("id").asLong())
+                .header("Authorization", "Bearer " + reporterToken)).andReturn().getResponse().getStatus())
+                .isEqualTo(200);
+        assertThat(mvc.perform(get("/api/projects/" + isolatedChild.get("id").asLong())
+                .header("Authorization", "Bearer " + reporterToken)).andReturn().getResponse().getStatus())
+                .isEqualTo(404);
+    }
+
+    private JsonNode createChildProject(long parentId, boolean inheritParent) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", "Child project " + UUID.randomUUID());
+        body.put("parentId", parentId);
+        body.put("inheritParent", inheritParent);
+        MvcResult result = mvc.perform(post("/api/projects").header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body))).andReturn();
+        assertThat(result.getResponse().getStatus()).as(result.getResponse().getContentAsString()).isEqualTo(200);
+        return json.readTree(result.getResponse().getContentAsString());
     }
 
     // ================================================================== entitlements exposed to the client

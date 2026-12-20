@@ -14,7 +14,7 @@ import { EChartComponent } from '../shared/echart.component';
 import { IconComponent } from '../shared/icon.component';
 import {
   buildChartOption, buildWidgetForm, chartTypeFor, defaultWidgetBuilder, hasChartData,
-  layoutItems, moveItem, nextWidgetPosition, WidgetBuilderState
+  layoutItems, moveItem, nextWidgetPosition, resizeWidgetDimensions, WidgetBuilderState
 } from './project-features.logic';
 
 /** Phase 11: Azure DevOps-style custom dashboards, reusable query widgets and ECharts rendering. */
@@ -33,6 +33,12 @@ import {
         <p class="page-subtitle">Build saved dashboards with reusable widgets backed by the safe filter engine.</p>
       </div>
       <div class="header-actions">
+        @if (selected) {
+          <button class="small" (click)="showDashboardList = !showDashboardList"
+                  [attr.aria-expanded]="showDashboardList" aria-controls="dashboard-list">
+            {{ showDashboardList ? 'Hide dashboard list' : 'Show dashboard list' }}
+          </button>
+        }
         @if (projectId) {
           <button class="small" [disabled]="loading" (click)="reload()">
             <app-icon name="refresh-cw" size="14" /> Refresh
@@ -62,8 +68,9 @@ import {
         <button class="small primary" (click)="startCreate()">+ New</button>
       </div>
 
-      <div class="dashboard-layout">
-        <aside class="panel dash-list" [class.mobile-creating]="showCreate">
+      <div class="dashboard-layout" [class.list-collapsed]="!showDashboardList">
+        <aside id="dashboard-list" class="panel dash-list"
+               [class.mobile-creating]="showCreate" [class.mobile-open]="showDashboardList">
           <div class="panel-header">
             <h2>Dashboards</h2>
             <button class="small" (click)="startCreate()">+ New</button>
@@ -227,7 +234,7 @@ import {
                 <div class="multi-field">
                   <span class="field-label">Issue types</span>
                   <div class="chip-checks">
-                    @for (o of auth.options('issue_type'); track o.value) {
+                    @for (o of auth.options('issueType'); track o.value) {
                       <label class="check-chip"><input type="checkbox" [checked]="builder.issueTypes.includes(o.value)" (change)="toggleNumber(builder.issueTypes, o.value)" /> {{ o.label }}</label>
                     }
                   </div>
@@ -278,7 +285,11 @@ import {
             } @else {
               <div class="widget-grid">
                 @for (w of widgets; track w.id; let idx = $index) {
-                  <article class="panel widget-card" [class.wide]="(w.width || 6) > 6">
+                  <article class="panel widget-card" [class.drag-over]="dragOverIndex === idx"
+                           [style.grid-column]="'span ' + widgetWidth(w)"
+                           [style.height.px]="widgetCardHeight(w)"
+                           (dragover)="onWidgetDragOver($event, idx)" (dragleave)="clearDragOver(idx)"
+                           (drop)="dropWidget($event, idx)">
                     <div class="widget-header">
                       <div>
                         <h3>{{ w.title }}</h3>
@@ -286,66 +297,89 @@ import {
                       </div>
                       @if (selected.canEdit) {
                         <div class="widget-actions">
-                          <button class="icon-small" title="Move up" [disabled]="idx === 0" (click)="moveWidget(idx, -1)">↑</button>
-                          <button class="icon-small" title="Move down" [disabled]="idx === widgets.length - 1" (click)="moveWidget(idx, 1)">↓</button>
+                          <button class="icon-small drag-handle" title="Drag to reorder" aria-label="Drag to reorder widget"
+                                  draggable="true" [disabled]="layoutSaving"
+                                  (dragstart)="startWidgetDrag($event, idx)" (dragend)="endWidgetDrag()">⠿</button>
+                          <div class="widget-size-control" aria-label="Widget width">
+                            <span>W</span>
+                            <button class="icon-small" title="Narrower" aria-label="Narrower widget"
+                                    [disabled]="layoutSaving || widgetWidth(w) <= 3" (click)="resizeWidget(w, -1, 0)">−</button>
+                            <span>{{ widgetWidth(w) }}/12</span>
+                            <button class="icon-small" title="Wider" aria-label="Wider widget"
+                                    [disabled]="layoutSaving || widgetWidth(w) >= 12" (click)="resizeWidget(w, 1, 0)">+</button>
+                          </div>
+                          <div class="widget-size-control" aria-label="Widget height">
+                            <span>H</span>
+                            <button class="icon-small" title="Shorter" aria-label="Shorter widget"
+                                    [disabled]="layoutSaving || widgetHeight(w) <= 3" (click)="resizeWidget(w, 0, -1)">−</button>
+                            <span>{{ widgetHeight(w) }}</span>
+                            <button class="icon-small" title="Taller" aria-label="Taller widget"
+                                    [disabled]="layoutSaving || widgetHeight(w) >= 12" (click)="resizeWidget(w, 0, 1)">+</button>
+                          </div>
+                          <button class="icon-small" title="Move up" aria-label="Move widget up"
+                                  [disabled]="idx === 0 || layoutSaving" (click)="moveWidget(idx, -1)">↑</button>
+                          <button class="icon-small" title="Move down" aria-label="Move widget down"
+                                  [disabled]="idx === widgets.length - 1 || layoutSaving" (click)="moveWidget(idx, 1)">↓</button>
                           <button class="icon-small" title="Edit" (click)="editWidget(w)">✎</button>
                           <button class="icon-small danger" title="Delete" (click)="removeWidget(w)">✕</button>
                         </div>
                       }
                     </div>
 
-                    @if (dataLoading[w.id]) {
-                      <div class="loading-row small"><span class="spinner spinner-dark"></span> Loading.</div>
-                    } @else if (widgetErrors[w.id]) {
-                      <div class="err small">{{ widgetErrors[w.id] }}</div>
-                    } @else {
-                      @let data = widgetData[w.id];
-                      @if (!hasData(data)) {
-                        <div class="empty-state small-empty">
-                          No matching issues.
-                          @if (data?.warning) { <div class="muted">{{ data?.warning }}</div> }
-                        </div>
-                      } @else if (chartType(w) === 'table') {
-                        <div class="table-wrap">
-                          <table class="data-table">
-                            <thead>
-                              <tr>
-                                @for (col of (data?.columns?.length ? data!.columns : defaultColumns); track col) {
-                                  <th>{{ columnLabel(col) }}</th>
-                                }
-                              </tr>
-                            </thead>
-                            <tbody>
-                              @for (row of data?.rows ?? []; track row.id) {
+                    <div class="widget-body">
+                      @if (dataLoading[w.id]) {
+                        <div class="loading-row small"><span class="spinner spinner-dark"></span> Loading.</div>
+                      } @else if (widgetErrors[w.id]) {
+                        <div class="err small">{{ widgetErrors[w.id] }}</div>
+                      } @else {
+                        @let data = widgetData[w.id];
+                        @if (!hasData(data)) {
+                          <div class="empty-state small-empty">
+                            No matching issues.
+                            @if (data?.warning) { <div class="muted">{{ data?.warning }}</div> }
+                          </div>
+                        } @else if (chartType(w) === 'table') {
+                          <div class="table-wrap">
+                            <table class="data-table">
+                              <thead>
                                 <tr>
                                   @for (col of (data?.columns?.length ? data!.columns : defaultColumns); track col) {
-                                    <td>
-                                      @if (col === 'summary') {
-                                        <a [routerLink]="['/issues', row.id]">{{ row.summary }}</a>
-                                      } @else {
-                                        {{ cellValue(row, col) }}
-                                      }
-                                    </td>
+                                    <th>{{ columnLabel(col) }}</th>
                                   }
                                 </tr>
-                              }
-                            </tbody>
-                          </table>
-                        </div>
-                      } @else if (chartType(w) === 'kpi') {
-                        <div class="kpi-value-big">{{ data?.value ?? data?.total ?? 0 }}</div>
-                        <div class="muted center">total visible issues</div>
-                      } @else {
-                        <app-echart [option]="chartOption(w, data)" [height]="chartHeight(w)"></app-echart>
-                        @if (data?.groups?.length) {
-                          <div class="legend-list">
-                            @for (g of data!.groups; track g.key) {
-                              <span class="legend-item"><span class="dot"></span>{{ g.label || g.key }} <strong>{{ g.count }}</strong></span>
-                            }
+                              </thead>
+                              <tbody>
+                                @for (row of data?.rows ?? []; track row.id) {
+                                  <tr>
+                                    @for (col of (data?.columns?.length ? data!.columns : defaultColumns); track col) {
+                                      <td>
+                                        @if (col === 'summary') {
+                                          <a [routerLink]="['/issues', row.id]">{{ row.summary }}</a>
+                                        } @else {
+                                          {{ cellValue(row, col) }}
+                                        }
+                                      </td>
+                                    }
+                                  </tr>
+                                }
+                              </tbody>
+                            </table>
                           </div>
+                        } @else if (chartType(w) === 'kpi') {
+                          <div class="kpi-value-big">{{ data?.value ?? data?.total ?? 0 }}</div>
+                          <div class="muted center">total visible issues</div>
+                        } @else {
+                          <app-echart [option]="chartOption(w, data)" [height]="chartHeight(w)"></app-echart>
+                          @if (data?.groups?.length) {
+                            <div class="legend-list">
+                              @for (g of data!.groups; track g.key) {
+                                <span class="legend-item"><span class="dot"></span>{{ g.label || g.key }} <strong>{{ g.count }}</strong></span>
+                              }
+                            </div>
+                          }
                         }
                       }
-                    }
+                    </div>
                   </article>
                 }
               </div>
@@ -367,12 +401,14 @@ import {
     .mobile-dash-bar { display: none; align-items: flex-end; justify-content: space-between; gap: 10px; padding: 10px 12px; margin-bottom: 10px; }
     .mobile-dash-pick { flex: 1; min-width: 0; margin: 0; }
     .dashboard-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .dashboard-layout.list-collapsed { grid-template-columns: minmax(0, 1fr); }
+    .dashboard-layout.list-collapsed .dash-list { display: none; }
     .dash-detail { min-width: 0; }
     @media (max-width: 900px) {
       .mobile-dash-bar { display: flex; }
       .dashboard-layout { grid-template-columns: 1fr; }
       .dash-list { position: static !important; max-height: none !important; display: none; }
-      .dash-list.mobile-creating { display: block; }
+      .dash-list.mobile-creating, .dash-list.mobile-open { display: block; }
     }
     .dash-list { position: sticky; top: calc(var(--header-height) + 12px); max-height: calc(100vh - 100px); overflow: auto; }
     .dash-items { display: flex; flex-direction: column; gap: 6px; }
@@ -397,13 +433,18 @@ import {
     .chip-checks { display: flex; flex-wrap: wrap; gap: 6px; }
     .check-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; background: var(--bg-surface-alt); cursor: pointer; }
     .query-preview { margin-top: 10px; padding: 10px; border: 1px dashed var(--border); border-radius: var(--radius-sm); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .widget-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
-    .widget-card { grid-column: span 6; min-width: 0; margin-bottom: 0; }
-    .widget-card.wide { grid-column: span 12; }
-    @media (max-width: 1100px) { .widget-card, .widget-card.wide { grid-column: span 12; } }
+    .widget-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: auto; gap: 16px; }
+    .widget-card { min-width: 0; margin-bottom: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .widget-card.drag-over { outline: 2px dashed var(--primary); outline-offset: 2px; }
+    .widget-body { min-height: 0; flex: 1; overflow: auto; }
+    @media (max-width: 1100px) { .widget-card { grid-column: span 12 !important; } }
     .widget-header { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; margin-bottom: 8px; }
     .widget-header h3 { margin: 0; }
-    .widget-actions { display: flex; gap: 4px; }
+    .widget-actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+    .widget-size-control { display: inline-flex; gap: 3px; align-items: center; font-size: 11px; color: var(--text-muted); }
+    .widget-size-control .icon-small { width: 22px; height: 22px; }
+    .drag-handle { cursor: grab; }
+    .drag-handle:active { cursor: grabbing; }
     .icon-small { width: 26px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-main); cursor: pointer; }
     .icon-small:disabled { opacity: .4; cursor: default; }
     .kpi-value-big { font-size: 42px; font-weight: 700; text-align: center; color: var(--primary); padding: 18px 0 4px; }
@@ -448,6 +489,7 @@ export class DashboardsComponent {
   message = '';
 
   showCreate = false;
+  showDashboardList = true;
   editingId: number | null = null;
   form = { name: '', description: '', visibility: 'PRIVATE', templateKey: null as string | null };
 
@@ -461,6 +503,9 @@ export class DashboardsComponent {
   showShares = false;
   shareUserId: number | null = null;
   shareCanEdit = false;
+  layoutSaving = false;
+  draggedWidgetIndex: number | null = null;
+  dragOverIndex: number | null = null;
 
   readonly visualizations = ['KPI', 'BAR', 'HORIZONTAL_BAR', 'STACKED_BAR', 'PIE', 'DONUT', 'LINE', 'AREA', 'TABLE', 'TREND'];
   readonly groupOptions = ['status', 'priority', 'severity', 'issueType', 'resolution', 'assignee', 'reporter', 'category', 'storyPoints', 'agingLevel', 'statusCategory', 'createdDay', 'createdMonth', 'resolvedDay', 'resolvedMonth'];
@@ -754,15 +799,83 @@ export class DashboardsComponent {
   }
 
   moveWidget(index: number, delta: number): void {
-    if (!this.selected) return;
+    if (!this.selected || this.layoutSaving) return;
     const next = moveItem(this.widgets, index, delta);
     const changed = next.some((w, i) => w.id !== this.widgets[i].id);
     if (!changed) return;
-    this.widgets = next;
-    this.api.updateDashboardLayout(this.selected.id, layoutItems(next)).subscribe({
-      next: () => { this.message = 'Widget layout updated.'; },
-      error: e => { this.error = errMsg(e); this.loadWidgets(); }
+    this.persistWidgetLayout(next, 'Widget order updated.');
+  }
+
+  resizeWidget(widget: DashboardWidgetView, widthDelta: number, heightDelta: number): void {
+    if (!this.selected || this.layoutSaving) return;
+    const dimensions = resizeWidgetDimensions(
+      this.widgetWidth(widget), this.widgetHeight(widget), widthDelta, heightDelta
+    );
+    if (dimensions.width === this.widgetWidth(widget) && dimensions.height === this.widgetHeight(widget)) return;
+    const next = this.widgets.map(w => w.id === widget.id ? { ...w, ...dimensions } : w);
+    this.persistWidgetLayout(next, 'Widget size updated.');
+  }
+
+  widgetWidth(widget: DashboardWidgetView): number {
+    return Math.max(3, Math.min(12, Number(widget.width) || 6));
+  }
+
+  widgetHeight(widget: DashboardWidgetView): number {
+    return Math.max(3, Math.min(12, Number(widget.height) || 5));
+  }
+
+  widgetCardHeight(widget: DashboardWidgetView): number {
+    return 240 + (this.widgetHeight(widget) - 3) * 40;
+  }
+
+  private persistWidgetLayout(widgets: DashboardWidgetView[], successMessage: string): void {
+    if (!this.selected) return;
+    const dashboardId = this.selected.id;
+    this.widgets = widgets.map((widget, position) => ({ ...widget, position }));
+    this.layoutSaving = true;
+    this.api.updateDashboardLayout(dashboardId, layoutItems(this.widgets)).subscribe({
+      next: () => { this.layoutSaving = false; this.message = successMessage; },
+      error: e => { this.layoutSaving = false; this.error = errMsg(e); this.loadWidgets(); }
     });
+  }
+
+  startWidgetDrag(event: DragEvent, index: number): void {
+    if (this.layoutSaving) {
+      event.preventDefault();
+      return;
+    }
+    this.draggedWidgetIndex = index;
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', String(index));
+    }
+  }
+
+  onWidgetDragOver(event: DragEvent, index: number): void {
+    if (this.draggedWidgetIndex === null) return;
+    event.preventDefault();
+    this.dragOverIndex = index;
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  }
+
+  dropWidget(event: DragEvent, targetIndex: number): void {
+    event.preventDefault();
+    const storedIndex = event.dataTransfer?.getData('text/plain') ?? '';
+    const sourceIndex = this.draggedWidgetIndex ?? (storedIndex ? Number(storedIndex) : Number.NaN);
+    this.endWidgetDrag();
+    if (!Number.isInteger(sourceIndex) || sourceIndex < 0 || sourceIndex >= this.widgets.length || this.layoutSaving) return;
+    const next = moveItem(this.widgets, sourceIndex, targetIndex - sourceIndex);
+    if (next.some((widget, index) => widget.id !== this.widgets[index].id))
+      this.persistWidgetLayout(next, 'Widget order updated.');
+  }
+
+  endWidgetDrag(): void {
+    this.draggedWidgetIndex = null;
+    this.dragOverIndex = null;
+  }
+
+  clearDragOver(index: number): void {
+    if (this.dragOverIndex === index) this.dragOverIndex = null;
   }
 
   private refreshDashboardMeta(): void {
@@ -786,8 +899,7 @@ export class DashboardsComponent {
   hasData(data: WidgetDataResponse | null | undefined): boolean { return !!data && hasChartData(data); }
 
   chartHeight(w: DashboardWidgetView): number {
-    const rows = Math.max(1, Number(w.height) || 5);
-    return Math.min(420, Math.max(220, rows * 42));
+    return Math.max(120, this.widgetCardHeight(w) - 100);
   }
 
   columnLabel(col: string): string {
@@ -800,7 +912,7 @@ export class DashboardsComponent {
   }
 
   cellValue(row: any, col: string): string {
-    if (col === 'issueType') return this.auth.label('issue_type', row.issueType);
+    if (col === 'issueType') return this.auth.label('issueType', row.issueType);
     if (col === 'status') return this.auth.label('status', row.status);
     if (col === 'priority') return this.auth.label('priority', row.priority);
     if (col === 'severity') return this.auth.label('severity', row.severity);

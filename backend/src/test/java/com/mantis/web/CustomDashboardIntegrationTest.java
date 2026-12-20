@@ -3,7 +3,10 @@ package com.mantis.web;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mantis.domain.Lookups;
+import com.mantis.domain.Project;
 import com.mantis.domain.User;
+import com.mantis.repo.ProjectRepository;
+import com.mantis.repo.ProjectUserRepository;
 import com.mantis.repo.UserRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -46,6 +49,8 @@ class CustomDashboardIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired ProjectRepository projects;
+    @Autowired ProjectUserRepository projectUsers;
     @Autowired UserRepository users;
     @Autowired PasswordEncoder encoder;
 
@@ -93,7 +98,17 @@ class CustomDashboardIntegrationTest {
     }
 
     private Long publicProject(int methodology) throws Exception {
-        return createProject(adminToken, "D11 Public", methodology, Lookups.VS_PUBLIC);
+        Long projectId = createProject(adminToken, "D11 Public", methodology, Lookups.VS_PUBLIC);
+        Project project = projects.findById(projectId).orElseThrow();
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("d-mgr").orElseThrow(), Lookups.MANAGER);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("d-dev").orElseThrow(), Lookups.DEVELOPER);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("d-rep").orElseThrow(), Lookups.REPORTER);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("d-view").orElseThrow(), Lookups.VIEWER);
+        return projectId;
     }
 
     private Long createIssue(String token, Long pid, String summary, Map<String, Object> extra) throws Exception {

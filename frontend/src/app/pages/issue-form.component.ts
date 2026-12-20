@@ -14,9 +14,9 @@ import { ISSUE_TYPE } from '../agile/agile-ui';
 import { CfInputComponent } from '../shared/cf-input.component';
 import { IconComponent } from '../shared/icon.component';
 import {
-  ATTACHMENT_LIMITS, SelectedAttachment, buildCreatePayload, buildUpdateDiff,
+  ATTACHMENT_LIMITS, SelectedAttachment, issueTypeOptionsFromMeta, buildCreatePayload, buildUpdateDiff,
   describeApiError, formatFileSize, isRetryable, parseTags, processIncomingFiles,
-  projectDependentReset, submitDecision, validateOnlyWhenChanged
+  parentTypesForIssueType, projectDependentReset, requiresParentIssue, submitDecision, validateOnlyWhenChanged
 } from './issue-form.logic';
 
 // ---------------------------------------------------------------- validators
@@ -110,15 +110,15 @@ interface ProjectData {
   <div class="issue-form-page">
     <div class="page-header">
       <div>
-        <h1 class="page-title">{{ editing ? 'Edit Issue #' + id : 'Report New Issue' }}</h1>
-        <p class="page-subtitle">{{ editing ? 'Update existing issue details and workflow state.' : 'Create a new ticket or defect report for your team.' }}</p>
+        <h1 class="page-title">{{ editing ? 'Edit Issue #' + id : (isAgileProject() ? 'Create Work Item' : 'Report New Issue') }}</h1>
+        <p class="page-subtitle">{{ editing ? 'Update existing issue details and workflow state.' : (isAgileProject() ? 'Report a defect or add a work item to this Agile project.' : 'Create a new defect report for your team.') }}</p>
       </div>
       <div class="header-actions">
         <a [routerLink]="editing ? ['/issues', id] : ['/issues']" class="btn-cancel">Cancel</a>
       </div>
     </div>
 
-    @if (!editing) {
+    @if (!editing && isAgileProject()) {
       <div class="guide-banner" role="note">
         <app-icon name="info" size="18" />
         <div>
@@ -187,11 +187,27 @@ interface ProjectData {
                 }
               </div>
 
-              @if (!editing && features.isAgileProject(form.value.projectId)) {
+              @if (!editing && isAgileProject()) {
                 <div class="form-group">
-                  <label for="parentIssueId">Parent issue <span class="muted">(optional)</span></label>
-                  <select id="parentIssueId" formControlName="parentIssueId">
-                    <option [ngValue]="null">– None (standalone bug) –</option>
+                  <label for="issueType">Work item type <span class="req">*</span></label>
+                  <select id="issueType" formControlName="issueType" aria-required="true">
+                    @for (o of issueTypeOptions(); track o.value) {
+                      <option [ngValue]="o.value">{{ o.label }}</option>
+                    }
+                  </select>
+                  <div class="field-hint">Choose Bug for a defect, or Epic, User Story, Task or Subtask for planned work.</div>
+                </div>
+              }
+
+              @if (!editing && isAgileProject() && parentTypes().length) {
+                <div class="form-group">
+                  <label for="parentIssueId">Parent work item
+                    @if (requiresParent()) { <span class="req">*</span> } @else { <span class="muted">(optional)</span> }
+                  </label>
+                  <select id="parentIssueId" formControlName="parentIssueId"
+                          [required]="requiresParent()" [class.invalid]="showError('parentIssueId')"
+                          [attr.aria-invalid]="showError('parentIssueId')">
+                    @if (!requiresParent()) { <option [ngValue]="null">– None (standalone) –</option> }
                     @for (g of parentGroups; track g.label) {
                       <optgroup [label]="g.label">
                         @for (p of g.items; track p.id) {
@@ -200,44 +216,50 @@ interface ProjectData {
                       </optgroup>
                     }
                   </select>
-                  <div class="field-hint">Optionally link this bug to an Epic, User Story or Task in the same project.</div>
+                  @if (showError('parentIssueId')) { <div class="field-error" role="alert">{{ errorFor('parentIssueId') }}</div> }
+                  @if (requiresParent()) { <div class="field-hint">A Subtask must belong to a User Story, Task or Bug in this project.</div> }
+                  @if (!parentGroups.length) { <div class="field-hint">No eligible parent work items are available in this project yet.</div> }
                 </div>
               }
 
-              <div class="form-group">
-                <label for="categoryId">Category</label>
-                <select id="categoryId" formControlName="categoryId"
-                        [class.invalid]="showError('categoryId')"
-                        [attr.aria-invalid]="showError('categoryId')"
-                        [attr.aria-describedby]="showError('categoryId') ? 'categoryId-err' : null">
-                  <option [ngValue]="null">– None –</option>
-                  @for (c of categories; track c.id) {
-                    <option [ngValue]="c.id">{{ c.name }}</option>
+              @if (!isAgileProject()) {
+                <div class="form-group">
+                  <label for="categoryId">Category</label>
+                  <select id="categoryId" formControlName="categoryId"
+                          [class.invalid]="showError('categoryId')"
+                          [attr.aria-invalid]="showError('categoryId')"
+                          [attr.aria-describedby]="showError('categoryId') ? 'categoryId-err' : null">
+                    <option [ngValue]="null">– None –</option>
+                    @for (c of categories; track c.id) {
+                      <option [ngValue]="c.id">{{ c.name }}</option>
+                    }
+                  </select>
+                  @if (loadingProject) { <div class="loading-hint"><span class="spinner spinner-dark"></span> Loading project data…</div> }
+                  @if (showError('categoryId')) {
+                    <div class="field-error" id="categoryId-err" role="alert">{{ errorFor('categoryId') }}</div>
                   }
-                </select>
-                @if (loadingProject) { <div class="loading-hint"><span class="spinner spinner-dark"></span> Loading project data…</div> }
-                @if (showError('categoryId')) {
-                  <div class="field-error" id="categoryId-err" role="alert">{{ errorFor('categoryId') }}</div>
-                }
-              </div>
+                </div>
+              }
 
               <div class="row">
-                <div class="grow form-group">
-                  <label for="reproducibility">Reproducibility</label>
-                  <select id="reproducibility" formControlName="reproducibility">
-                    @for (o of auth.options('reproducibility'); track o.value) {
-                      <option [ngValue]="o.value">{{ o.label }}</option>
-                    }
-                  </select>
-                </div>
-                <div class="grow form-group">
-                  <label for="severity">Severity</label>
-                  <select id="severity" formControlName="severity">
-                    @for (o of auth.options('severity'); track o.value) {
-                      <option [ngValue]="o.value">{{ o.label }}</option>
-                    }
-                  </select>
-                </div>
+                @if (isBugIssueType()) {
+                  <div class="grow form-group">
+                    <label for="reproducibility">Reproducibility</label>
+                    <select id="reproducibility" formControlName="reproducibility">
+                      @for (o of auth.options('reproducibility'); track o.value) {
+                        <option [ngValue]="o.value">{{ o.label }}</option>
+                      }
+                    </select>
+                    </div>
+                    <div class="grow form-group">
+                      <label for="severity">Severity</label>
+                      <select id="severity" formControlName="severity">
+                        @for (o of auth.options('severity'); track o.value) {
+                          <option [ngValue]="o.value">{{ o.label }}</option>
+                        }
+                      </select>
+                    </div>
+                }
                 <div class="grow form-group">
                   <label for="priority">Priority</label>
                   <select id="priority" formControlName="priority">
@@ -268,6 +290,7 @@ interface ProjectData {
             </div>
 
             <div>
+              @if (isBugIssueType()) {
               <div class="row">
                 <div class="grow form-group">
                   <label for="platform">Platform</label>
@@ -306,6 +329,7 @@ interface ProjectData {
               <datalist id="vers">
                 @for (v of versions; track v.id) { <option [value]="v.version"></option> }
               </datalist>
+              }
 
               <div class="form-group">
                 <label for="tagsText">Tags (Comma-separated)</label>
@@ -355,6 +379,36 @@ interface ProjectData {
             }
           </div>
 
+          @if (!editing && isAgileProject() && showScheduleFields()) {
+            <div class="row">
+              <div class="grow form-group">
+                <label for="startDate">Start date</label>
+                <input id="startDate" type="date" formControlName="startDate">
+              </div>
+              <div class="grow form-group">
+                <label for="dueDate">Due date</label>
+                <input id="dueDate" type="date" formControlName="dueDate">
+              </div>
+            </div>
+          }
+
+          @if (!editing && isAgileProject() && showStoryPoints()) {
+            <div class="form-group">
+              <label for="storyPoints">Story points</label>
+              <input id="storyPoints" type="number" min="0" max="1000000" step="1" formControlName="storyPoints"
+                     placeholder="Estimate effort">
+            </div>
+          }
+
+          @if (!editing && isAgileProject() && isStoryIssueType()) {
+            <div class="form-group">
+              <label for="acceptanceCriteria">Acceptance criteria</label>
+              <textarea id="acceptanceCriteria" formControlName="acceptanceCriteria" rows="3"
+                        placeholder="Describe the conditions that make this story complete."></textarea>
+            </div>
+          }
+
+          @if (isBugIssueType()) {
           <div class="form-group">
             <label for="stepsToReproduce">Steps to Reproduce</label>
             <textarea id="stepsToReproduce" formControlName="stepsToReproduce" rows="3"
@@ -366,6 +420,13 @@ interface ProjectData {
             <textarea id="additionalInformation" formControlName="additionalInformation" rows="2"
                       placeholder="Any logs, stacktraces, or extra context..."></textarea>
           </div>
+          } @else if (isAgileProject()) {
+            <div class="form-group">
+              <label for="additionalInformation">Additional information</label>
+              <textarea id="additionalInformation" formControlName="additionalInformation" rows="2"
+                        placeholder="Add context, links or notes for this work item."></textarea>
+            </div>
+          }
         </div>
 
         <!-- Section 3: Custom Fields -->
@@ -1114,6 +1175,7 @@ export class IssueFormComponent implements OnInit {
 
   readonly form: FormGroup = this.fb.group({
     projectId: this.fb.control<number | null>(null, Validators.required),
+    issueType: this.fb.control<number>(ISSUE_TYPE.BUG, Validators.required),
     parentIssueId: this.fb.control<number | null>(null),
     categoryId: this.fb.control<number | null>(null, this.categoryValidator),
     reproducibility: this.fb.control<number>(10, Validators.required),
@@ -1131,6 +1193,10 @@ export class IssueFormComponent implements OnInit {
     description: this.fb.control('', trimmedRequired),
     stepsToReproduce: this.fb.control(''),
     additionalInformation: this.fb.control(''),
+    storyPoints: this.fb.control<number | null>(null, [Validators.min(0), Validators.max(1000000)]),
+    acceptanceCriteria: this.fb.control(''),
+    startDate: this.fb.control(''),
+    dueDate: this.fb.control(''),
     status: this.fb.control<number>(10),
     resolution: this.fb.control<number>(10),
     fixedInVersion: this.fb.control('', Validators.maxLength(64)),
@@ -1186,6 +1252,17 @@ export class IssueFormComponent implements OnInit {
       takeUntilDestroyed(this.destroyRef)
     ).subscribe(pid => this.onProjectChanged(pid));
 
+    this.ctl('issueType').valueChanges.pipe(
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(() => {
+      this.ctl('parentIssueId').setValue(null, { emitEvent: false });
+      this.form.patchValue({
+        storyPoints: null, acceptanceCriteria: '', startDate: '', dueDate: ''
+      }, { emitEvent: false });
+      this.updateParentValidator();
+    });
+
     const initialPid = this.auth.projectId() ?? this.auth.projects()[0]?.id ?? null;
     this.ctl('projectId').setValue(initialPid, { emitEvent: false });
     if (initialPid == null) {
@@ -1206,18 +1283,69 @@ export class IssueFormComponent implements OnInit {
   // ------------------------------------------------------------------ data loading
 
   get parentGroups(): { label: string; items: IssueSummary[] }[] {
-    const byType = (type: number) => this.parents.filter(p => p.issueType === type);
-    return [
-      { label: 'Epics', items: byType(ISSUE_TYPE.EPIC) },
-      { label: 'User Stories', items: byType(ISSUE_TYPE.STORY) },
-      { label: 'Tasks', items: byType(ISSUE_TYPE.TASK) }
-    ].filter(g => g.items.length > 0);
+    const groups = [
+      { type: ISSUE_TYPE.EPIC, label: 'Epics' },
+      { type: ISSUE_TYPE.STORY, label: 'User Stories' },
+      { type: ISSUE_TYPE.TASK, label: 'Tasks' },
+      { type: ISSUE_TYPE.BUG, label: 'Bugs' }
+    ];
+    const allowed = new Set(this.parentTypes());
+    return groups.filter(g => allowed.has(g.type)).map(g => ({
+      label: g.label, items: this.parents.filter(p => p.issueType === g.type)
+    })).filter(g => g.items.length > 0);
+  }
+
+  issueTypeOptions() {
+    return issueTypeOptionsFromMeta(this.isAgileProject(), this.auth.meta());
+  }
+
+  isAgileProject(): boolean {
+    return this.features.isAgileProject(this.ctl('projectId').value ?? null);
+  }
+
+  currentIssueType(): number {
+    return this.editing ? this.issue?.issueType ?? ISSUE_TYPE.BUG : Number(this.ctl('issueType').value ?? ISSUE_TYPE.BUG);
+  }
+
+  isBugIssueType(): boolean {
+    return this.currentIssueType() === ISSUE_TYPE.BUG;
+  }
+
+  isStoryIssueType(): boolean {
+    return this.currentIssueType() === ISSUE_TYPE.STORY;
+  }
+
+  showStoryPoints(): boolean {
+    const type = this.currentIssueType();
+    return type === ISSUE_TYPE.STORY || type === ISSUE_TYPE.TASK;
+  }
+
+  showScheduleFields(): boolean {
+    const type = this.currentIssueType();
+    return type === ISSUE_TYPE.EPIC || type === ISSUE_TYPE.STORY || type === ISSUE_TYPE.TASK;
+  }
+
+  parentTypes(): number[] {
+    return parentTypesForIssueType(this.currentIssueType());
+  }
+
+  requiresParent(): boolean {
+    return requiresParentIssue(this.currentIssueType());
+  }
+
+  private updateParentValidator(): void {
+    const parent = this.ctl('parentIssueId');
+    if (!this.editing && this.isAgileProject() && this.requiresParent()) parent.setValidators(Validators.required);
+    else parent.clearValidators();
+    parent.updateValueAndValidity({ emitEvent: false });
   }
 
   private fetchProjectData(pid: number | null): Observable<ProjectData> {
     if (pid == null) return of({ categories: [], versions: [], handlers: [], fields: [], parents: [] });
     return forkJoin({
-      categories: this.api.categories(pid).pipe(catchError(() => of([] as CategoryView[]))),
+      categories: this.features.isAgileProject(pid)
+        ? of([] as CategoryView[])
+        : this.api.categories(pid).pipe(catchError(() => of([] as CategoryView[]))),
       versions: this.api.versions(pid).pipe(catchError(() => of([] as VersionView[]))),
       handlers: this.canAssignFor(pid)
         ? this.api.assignable(pid).pipe(catchError(() => of([] as UserRef[])))
@@ -1229,14 +1357,16 @@ export class IssueFormComponent implements OnInit {
     });
   }
 
-  /** Parent choices for a new bug: existing Epics, User Stories and Tasks of the same project. */
+  /** Parent choices for a new Agile work item, limited to types accepted by the hierarchy. */
   private loadParentOptions(pid: number): Observable<IssueSummary[]> {
     if (this.editing || !this.features.isAgileProject(pid)) return of([] as IssueSummary[]);
     return forkJoin({
       epics: this.api.agileList('epics', pid).pipe(catchError(() => of([] as IssueSummary[]))),
       stories: this.api.agileList('stories', pid).pipe(catchError(() => of([] as IssueSummary[]))),
-      tasks: this.api.agileList('tasks', pid).pipe(catchError(() => of([] as IssueSummary[])))
-    }).pipe(map(g => [...g.epics, ...g.stories, ...g.tasks]));
+      tasks: this.api.agileList('tasks', pid).pipe(catchError(() => of([] as IssueSummary[]))),
+      bugs: this.api.issues({ projectId: pid, issueType: ISSUE_TYPE.BUG, page: 0, size: 100 })
+        .pipe(map(page => page.items), catchError(() => of([] as IssueSummary[])))
+    }).pipe(map(g => [...g.epics, ...g.stories, ...g.tasks, ...g.bugs]));
   }
 
   private applyProjectData(data: ProjectData) {
@@ -1248,7 +1378,10 @@ export class IssueFormComponent implements OnInit {
     if (!this.editing) {
       this.rebuildCustomFields(data.fields);
       const cat = this.ctl('categoryId');
-      if (cat.value == null && data.categories.length) cat.setValue(data.categories[0].id, { emitEvent: false });
+      if (!this.isAgileProject() && cat.value == null && data.categories.length)
+        cat.setValue(data.categories[0].id, { emitEvent: false });
+      if (!this.isAgileProject()) this.ctl('issueType').setValue(ISSUE_TYPE.BUG, { emitEvent: false });
+      this.updateParentValidator();
     }
 
     this.ctl('categoryId').enable({ emitEvent: false });
@@ -1322,6 +1455,7 @@ export class IssueFormComponent implements OnInit {
     handler.markAsUntouched();
     version.markAsUntouched();
     this.projectLoad$.next(pid);
+    this.updateParentValidator();
   }
 
   private rebuildCustomFields(fields: IssueFieldValue[]) {
@@ -1367,6 +1501,7 @@ export class IssueFormComponent implements OnInit {
     if (!c) return '';
     if (c.hasError('required')) {
       if (name === 'projectId') return 'Please select a project.';
+      if (name === 'parentIssueId') return 'Select a parent work item for this Subtask.';
       if (name === 'summary') return 'Summary is required.';
       if (name === 'description') return 'Description is required.';
       return 'This field is required.';

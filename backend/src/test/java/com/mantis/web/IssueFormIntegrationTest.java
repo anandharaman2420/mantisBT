@@ -7,6 +7,7 @@ import com.mantis.domain.Project;
 import com.mantis.domain.User;
 import com.mantis.repo.CategoryRepository;
 import com.mantis.repo.ProjectRepository;
+import com.mantis.repo.ProjectUserRepository;
 import com.mantis.repo.UserRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,7 @@ class IssueFormIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired UserRepository users;
     @Autowired ProjectRepository projects;
+    @Autowired ProjectUserRepository projectUsers;
     @Autowired CategoryRepository categories;
     @Autowired PasswordEncoder encoder;
 
@@ -83,10 +85,12 @@ class IssueFormIntegrationTest {
         categories.save(otherCat);
         otherCategoryId = otherCat.getId();
 
-        reporterId = user("form-rep", 25).getId();
-        developerId = user("form-dev", 55).getId();
-        user("form-updater", 40);
-        user("form-manager", 70);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, user("form-rep", 25), 25);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, user("form-dev", 55), 55);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, user("form-updater", 40), 40);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, user("form-manager", 70), 70);
+        reporterId = users.findByUsername("form-rep").orElseThrow().getId();
+        developerId = users.findByUsername("form-dev").orElseThrow().getId();
 
         repToken = login("form-rep");
         devToken = login("form-dev");
@@ -152,6 +156,16 @@ class IssueFormIntegrationTest {
         List<String> tags = new ArrayList<>();
         created.get("tags").forEach(n -> tags.add(n.asText()));
         assertThat(tags).contains("backend", "urgent");
+    }
+
+    @Test
+    void basicProjectsRejectAgileWorkItemTypes() throws Exception {
+        MvcResult r = createRaw(devToken, json.writeValueAsString(Map.of(
+                "projectId", projectId, "issueType", 40,
+                "summary", "Basic project epic", "description", "Should not be accepted")));
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(400);
+        assertThat(r.getResponse().getContentAsString()).contains("Basic projects only support Bug issues");
     }
 
     @Test

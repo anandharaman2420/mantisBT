@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import {
   agingLevelClass, buildChartOption, buildWidgetForm, buildWidgetQuery, chartTypeFor,
   collectConfigFields, configFields, defaultWidgetBuilder, emptyColumn, hasChartData,
-  importActionLabel, layoutItems, moveItem, nextWidgetPosition, parseJsonField, prettyJson,
-  summarizeImportReport, toBoardConfigForm
+  importActionLabel, layoutItems, moveItem, nextWidgetPosition, parseJsonField, prettyJson, resizeWidgetDimensions,
+  summarizeImportReport, toBoardConfigForm, exportScopesForMethodology, importSectionsForMethodology
 } from './project-features.logic.ts';
 import {
   canImportProjectData, canViewProjectImportHistory, hasProjectRole, supportsAgileProject
@@ -23,6 +23,15 @@ test('project entitlements require a selected Agile methodology and import actio
   assert.equal(canViewProjectImportHistory(40), false);
   assert.equal(canImportProjectData(70), true);
   assert.equal(canImportProjectData(55), false);
+});
+
+test('import and export choices follow the selected project methodology', () => {
+  assert.deepEqual(importSectionsForMethodology(10), ['issues', 'categories', 'members']);
+  assert.deepEqual(importSectionsForMethodology(20), ['issues', 'members']);
+  assert.deepEqual(importSectionsForMethodology(30), ['issues', 'members']);
+  assert.deepEqual(exportScopesForMethodology(10), ['ALL', 'BUGS', 'SELECTIVE', 'FILTER']);
+  assert.deepEqual(exportScopesForMethodology(20), ['ALL', 'BUGS', 'SELECTIVE', 'SPRINT', 'EPIC', 'FILTER']);
+  assert.deepEqual(exportScopesForMethodology(30), ['ALL', 'BUGS', 'SELECTIVE', 'SPRINT', 'EPIC', 'FILTER']);
 });
 
 test('parseJsonField handles valid, invalid and blank JSON without throwing', () => {
@@ -73,8 +82,8 @@ test('board column helpers preserve order and normalize editable values', () => 
 
 test('widget layout and builder helpers produce safe structured payloads', () => {
   const widgets: any[] = [
-    { id: 1, position: 2, width: 6, height: 4 },
-    { id: 2, position: 0, width: 12, height: 5 }
+    { id: 2, position: 0, width: 12, height: 5 },
+    { id: 1, position: 2, width: 6, height: 4 }
   ];
   assert.equal(nextWidgetPosition(widgets), 3);
   assert.deepEqual(layoutItems(widgets), [
@@ -108,6 +117,24 @@ test('widget layout and builder helpers produce safe structured payloads', () =>
   assert.equal(form.height, 5);
   assert.equal(form.config['groupBy'], 'status');
   assert.equal('sql' in form, false);
+});
+
+test('widget layout payload preserves drag-and-drop order', () => {
+  const widgets: any[] = [
+    { id: 1, position: 0, width: 6, height: 5 },
+    { id: 2, position: 1, width: 6, height: 5 }
+  ];
+  const reordered = moveItem(widgets, 0, 1);
+  assert.deepEqual(layoutItems(reordered), [
+    { widgetId: 2, position: 0, width: 6, height: 5 },
+    { widgetId: 1, position: 1, width: 6, height: 5 }
+  ]);
+});
+
+test('widget resizing stays within usable 12-column dashboard bounds', () => {
+  assert.deepEqual(resizeWidgetDimensions(6, 5, 1, -1), { width: 7, height: 4 });
+  assert.deepEqual(resizeWidgetDimensions(6, 5, -10, -10), { width: 3, height: 3 });
+  assert.deepEqual(resizeWidgetDimensions(6, 5, 10, 10), { width: 12, height: 12 });
 });
 
 test('chart options use ECharts structures for bar, line, pie and KPI', () => {
@@ -205,4 +232,18 @@ test('Agile-only navigation and project tools are gated while import actions fol
   assert.match(importExport, /canViewImportHistory/);
   assert.match(fieldRules, /canViewProjectRules/);
   assert.doesNotMatch(dashboards, /value="PUBLIC"/);
+});
+
+test('import and export is project-scoped and bulk imports live outside project setup', () => {
+  const routes = readFileSync(new URL('../app.routes.ts', import.meta.url), 'utf8');
+  const layout = readFileSync(new URL('../layout.component.ts', import.meta.url), 'utf8');
+  const projects = readFileSync(new URL('./projects.component.ts', import.meta.url), 'utf8');
+  const importExport = readFileSync(new URL('./import-export.component.ts', import.meta.url), 'utf8');
+
+  assert.match(routes, /path: 'import-export',[^\n]*selectedProjectGuard/);
+  assert.match(layout, /@if \(auth\.currentProject\(\)\)/);
+  assert.match(layout, /administrator to assign you to a project|create one from Projects/i);
+  assert.doesNotMatch(projects, /BulkCategoriesComponent|BulkMembersComponent|<app-bulk-categories|<app-bulk-members/);
+  assert.match(importExport, /BulkCategoriesComponent/);
+  assert.match(importExport, /BulkMembersComponent/);
 });

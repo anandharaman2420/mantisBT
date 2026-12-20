@@ -3,7 +3,10 @@ package com.mantis.web;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mantis.domain.Lookups;
+import com.mantis.domain.Project;
 import com.mantis.domain.User;
+import com.mantis.repo.ProjectRepository;
+import com.mantis.repo.ProjectUserRepository;
 import com.mantis.repo.UserRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -44,6 +47,8 @@ class SprintBacklogIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired ProjectRepository projects;
+    @Autowired ProjectUserRepository projectUsers;
     @Autowired UserRepository users;
     @Autowired PasswordEncoder encoder;
 
@@ -97,7 +102,15 @@ class SprintBacklogIntegrationTest {
         MvcResult r = mvc.perform(post("/api/projects").header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body))).andReturn();
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
-        return json.readTree(r.getResponse().getContentAsString()).get("id").asLong();
+        Long projectId = json.readTree(r.getResponse().getContentAsString()).get("id").asLong();
+        Project project = projects.findById(projectId).orElseThrow();
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("sprint-dev").orElseThrow(), Lookups.DEVELOPER);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("sprint-rep").orElseThrow(), Lookups.REPORTER);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("sprint-viewer").orElseThrow(), Lookups.VIEWER);
+        return projectId;
     }
 
     private Long createAgileItem(String kind, Long projectId, String summary, Integer points,

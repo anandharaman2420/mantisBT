@@ -52,10 +52,11 @@ class ImportExportIntegrationTest {
     @Autowired PasswordEncoder encoder;
 
     String adminToken, viewerToken, outsiderToken;
+    Long viewerId;
 
     @BeforeAll
     void setUp() throws Exception {
-        user("ie-viewer", Lookups.VIEWER);
+        viewerId = user("ie-viewer", Lookups.VIEWER).getId();
         user("ie-outsider", Lookups.VIEWER);
         adminToken = login("administrator", "root");
         viewerToken = login("ie-viewer", "secret1");
@@ -89,7 +90,76 @@ class ImportExportIntegrationTest {
                         "methodology", Lookups.METHOD_SCRUM,
                         "viewState", Lookups.VS_PUBLIC)))).andReturn();
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        long projectId = json.readTree(r.getResponse().getContentAsString()).get("id").asLong();
+        MvcResult membership = mvc.perform(put("/api/projects/" + projectId + "/members")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("userId", viewerId, "accessLevel", Lookups.VIEWER))))
+                .andReturn();
+        assertThat(membership.getResponse().getStatus()).isEqualTo(200);
+        return projectId;
+    }
+
+    private Long createBasicProject() throws Exception {
+        MvcResult r = mvc.perform(post("/api/projects").header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of(
+                        "name", "IE Basic " + UUID.randomUUID(),
+                        "methodology", Lookups.METHOD_BASIC,
+                        "viewState", Lookups.VS_PUBLIC)))).andReturn();
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
         return json.readTree(r.getResponse().getContentAsString()).get("id").asLong();
+    }
+
+    @Test
+    void basicTemplateDoesNotIncludeAgileSheets() throws Exception {
+        Long pid = createBasicProject();
+        MvcResult template = mvc.perform(get("/api/projects/" + pid + "/import/template?sample=true")
+                .header("Authorization", "Bearer " + adminToken)).andReturn();
+        assertThat(template.getResponse().getStatus()).isEqualTo(200);
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(template.getResponse().getContentAsByteArray()))) {
+            assertThat(wb.getSheet("Bugs")).isNotNull();
+            assertThat(wb.getSheet("Bugs").getLastRowNum()).isEqualTo(1);
+            assertThat(wb.getSheet("Project")).isNotNull();
+            assertThat(wb.getSheet("Epics")).isNull();
+            assertThat(wb.getSheet("Stories")).isNull();
+            assertThat(wb.getSheet("Tasks")).isNull();
+            assertThat(wb.getSheet("Subtasks")).isNull();
+            assertThat(wb.getSheet("Sprints")).isNull();
+        }
+        MvcResult exported = mvc.perform(get("/api/projects/" + pid + "/export?scope=ALL")
+                .header("Authorization", "Bearer " + adminToken)).andReturn();
+        assertThat(exported.getResponse().getStatus()).isEqualTo(200);
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(exported.getResponse().getContentAsByteArray()))) {
+            assertThat(wb.getSheet("Bugs")).isNotNull();
+            assertThat(wb.getSheet("Epics")).isNull();
+            assertThat(wb.getSheet("Stories")).isNull();
+            assertThat(wb.getSheet("Sprints")).isNull();
+        }
+        assertThat(mvc.perform(get("/api/projects/" + pid + "/export?scope=SPRINT")
+                .header("Authorization", "Bearer " + adminToken)).andReturn().getResponse().getStatus()).isEqualTo(400);
+        assertThat(mvc.perform(get("/api/projects/" + pid + "/export?scope=EPIC")
+                .header("Authorization", "Bearer " + adminToken)).andReturn().getResponse().getStatus()).isEqualTo(400);
+    }
+
+    @Test
+    void basicProjectPreviewRejectsAgileWorkbookRows() throws Exception {
+        Long pid = createBasicProject();
+        Long agileProjectId = createScrumProject();
+        MvcResult agileTemplate = mvc.perform(get("/api/projects/" + agileProjectId + "/export/template?sample=true")
+                .header("Authorization", "Bearer " + adminToken)).andReturn();
+        assertThat(agileTemplate.getResponse().getStatus()).isEqualTo(200);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "agile-sample.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                agileTemplate.getResponse().getContentAsByteArray());
+        MvcResult preview = mvc.perform(multipart("/api/projects/" + pid + "/import/preview")
+                .file(file).param("mode", "CREATE_OR_UPDATE")
+                .header("Authorization", "Bearer " + adminToken)).andReturn();
+        assertThat(preview.getResponse().getStatus()).as(preview.getResponse().getContentAsString()).isEqualTo(200);
+        JsonNode report = json.readTree(preview.getResponse().getContentAsString()).get("report");
+        assertThat(report.get("valid").asInt()).isZero();
+        assertThat(report.get("reject").asInt()).isGreaterThan(0);
     }
 
     @Test

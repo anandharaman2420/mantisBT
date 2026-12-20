@@ -159,10 +159,12 @@ import { IconComponent } from './shared/icon.component';
                 <span class="item-icon"><app-icon name="git-pull-request" size="18" /></span>
                 @if (!collapsed() || isMobile()) { <span class="item-label">Changelog</span> }
               </a>
-              <a routerLink="/import-export" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Import / Export' : null">
-                <span class="item-icon"><app-icon name="upload" size="18" /></span>
-                @if (!collapsed() || isMobile()) { <span class="item-label">Import / Export</span> }
-              </a>
+              @if (auth.currentProject()) {
+                <a routerLink="/import-export" routerLinkActive="active" class="nav-item" (click)="closeMobileSidebar()" [attr.title]="collapsed() ? 'Import / Export' : null">
+                  <span class="item-icon"><app-icon name="upload" size="18" /></span>
+                  @if (!collapsed() || isMobile()) { <span class="item-label">Import / Export</span> }
+                </a>
+              }
             </div>
           }
         </div>
@@ -317,6 +319,15 @@ import { IconComponent } from './shared/icon.component';
 
       <!-- Main Router Outlet Page View -->
       <main class="page-content" (click)="onPageClick()">
+        @if (auth.projects().length === 0 && auth.isAdmin()) {
+          <div class="project-access-notice">
+            No projects have been created yet. <a routerLink="/projects">Create one from Projects</a>.
+          </div>
+        } @else if (auth.projects().length === 0) {
+          <div class="project-access-notice" role="status">
+            You do not have access to a project yet. Please ask your administrator to assign you to a project.
+          </div>
+        }
         <router-outlet />
       </main>
 
@@ -550,6 +561,22 @@ import { IconComponent } from './shared/icon.component';
       flex-direction: column;
       min-width: 0;
       transition: margin-left var(--transition-speed) ease;
+    }
+
+    .project-access-notice {
+      margin: 16px 24px 0;
+      padding: 12px 16px;
+      border: 1px solid var(--info-border);
+      border-radius: var(--radius-sm);
+      background: var(--info-bg);
+      color: var(--info-text);
+      font-size: 13px;
+    }
+
+    .project-access-notice a {
+      color: inherit;
+      font-weight: 600;
+      text-decoration: underline;
     }
 
     .sidebar-collapsed .content-wrapper {

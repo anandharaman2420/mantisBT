@@ -37,6 +37,7 @@ export class ApiService {
 
   // users
   users() { return this.http.get<M.UserView[]>(`${this.base}/users`); }
+  userProjectAccess(id: number) { return this.http.get<M.ProjectAssignmentView[]>(`${this.base}/users/${id}/project-access`); }
   assignable(projectId: number) { return this.http.get<M.UserRef[]>(`${this.base}/users/assignable`, { params: { projectId } }); }
   userLookup() { return this.http.get<M.UserRef[]>(`${this.base}/users/lookup`); }
   createUser(u: any) { return this.http.post<M.UserView>(`${this.base}/users`, u); }

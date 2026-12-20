@@ -2,9 +2,12 @@ package com.mantis.web;
 
 import com.mantis.domain.Lookups;
 import com.mantis.domain.Project;
+import com.mantis.domain.ProjectUser;
 import com.mantis.domain.User;
 import com.mantis.dto.Dtos.*;
 import com.mantis.repo.SavedFilterRepository;
+import com.mantis.repo.ProjectRepository;
+import com.mantis.repo.ProjectUserRepository;
 import com.mantis.repo.UserRepository;
 import com.mantis.security.CurrentUser;
 import com.mantis.service.AccessService;
@@ -17,6 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
+import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.Set;
 
 /** manage_user_*.php (administrator) + user lookups for the assign dropdown */
 @RestController
@@ -29,11 +35,15 @@ public class UserController {
     private final AccessService access;
     private final SavedFilterRepository savedFilters;
     private final ApiTokenService apiTokens;
+    private final ProjectRepository projects;
+    private final ProjectUserRepository projectUsers;
 
     public UserController(UserRepository users, PasswordEncoder encoder, CurrentUser current,
-                          AccessService access, SavedFilterRepository savedFilters, ApiTokenService apiTokens) {
+                          AccessService access, SavedFilterRepository savedFilters, ApiTokenService apiTokens,
+                          ProjectRepository projects, ProjectUserRepository projectUsers) {
         this.users = users; this.encoder = encoder; this.current = current; this.access = access;
         this.savedFilters = savedFilters; this.apiTokens = apiTokens;
+        this.projects = projects; this.projectUsers = projectUsers;
     }
 
     @GetMapping
@@ -66,11 +76,14 @@ public class UserController {
         access.requireAdmin(current.get());
         if (f.password() == null || f.password().length() < 6) throw bad("Password must be at least 6 characters");
         if (users.existsByUsername(f.username().trim())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Username already exists");
+        validateProjectAssignments(f.projectAssignments());
         User u = new User();
         u.setUsername(f.username().trim());
         apply(u, f);
         u.setPassword(encoder.encode(f.password()));
-        return Mapper.user(users.save(u));
+        User saved = users.save(u);
+        replaceProjectAssignments(saved, f.projectAssignments());
+        return Mapper.user(saved);
     }
 
     @PutMapping("/{id}")
@@ -78,6 +91,7 @@ public class UserController {
         User me = current.get();
         access.requireAdmin(me);
         User u = users.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        validateProjectAssignments(f.projectAssignments());
         if (!u.getUsername().equals(f.username().trim())) {
             if (users.existsByUsername(f.username().trim())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Username already exists");
             u.setUsername(f.username().trim());
@@ -90,7 +104,19 @@ public class UserController {
             if (f.password().length() < 6) throw bad("Password must be at least 6 characters");
             u.setPassword(encoder.encode(f.password()));
         }
+        replaceProjectAssignments(u, f.projectAssignments());
         return Mapper.user(u);
+    }
+
+    @GetMapping("/{id}/project-access")
+    public List<ProjectAssignmentView> projectAccess(@PathVariable Long id) {
+        access.requireAdmin(current.get());
+        User user = users.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        return projectUsers.findByUserId(user.getId()).stream()
+                .map(pu -> new ProjectAssignmentView(pu.getProject().getId(), pu.getProject().getName(),
+                        pu.getAccessLevel()))
+                .toList();
     }
 
     @DeleteMapping("/{id}")
@@ -113,6 +139,34 @@ public class UserController {
             u.setAccessLevel(f.accessLevel());
         }
         if (f.enabled() != null) u.setEnabled(f.enabled());
+    }
+
+    private void validateProjectAssignments(List<ProjectAssignmentForm> assignments) {
+        if (assignments == null) return;
+        Set<Long> assignedProjectIds = new HashSet<>();
+        for (ProjectAssignmentForm assignment : assignments) {
+            if (!assignedProjectIds.add(assignment.projectId())) throw bad("A project may only be assigned once");
+            if (!Lookups.ACCESS.containsKey(assignment.accessLevel())
+                    || assignment.accessLevel() < Lookups.VIEWER
+                    || assignment.accessLevel() >= Lookups.ADMINISTRATOR)
+                throw bad("Project access must be a non-administrator project role");
+            if (!projects.existsById(assignment.projectId()))
+                throw bad("Project " + assignment.projectId() + " does not exist");
+        }
+    }
+
+    private void replaceProjectAssignments(User user, List<ProjectAssignmentForm> assignments) {
+        if (assignments == null) return;
+        projectUsers.deleteAll(projectUsers.findByUserId(user.getId()));
+        List<ProjectUser> memberships = new ArrayList<>();
+        for (ProjectAssignmentForm assignment : assignments) {
+            ProjectUser membership = new ProjectUser();
+            membership.setUser(user);
+            membership.setProject(projects.getReferenceById(assignment.projectId()));
+            membership.setAccessLevel(assignment.accessLevel());
+            memberships.add(membership);
+        }
+        projectUsers.saveAll(memberships);
     }
 
     private ResponseStatusException bad(String m) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, m); }

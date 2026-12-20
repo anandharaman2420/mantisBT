@@ -12,8 +12,9 @@ import java.util.stream.Collectors;
 
 /**
  * Port of Mantis access_api.php.
- * Effective access level in a project = per-project override (project_user_list) if present,
- * otherwise the global level for public projects. Private projects are invisible without membership.
+ * Effective project access comes from an explicit project role or configured parent inheritance.
+ * Global administrators retain access everywhere; public visibility does not grant account-wide
+ * project access.
  */
 @Service
 public class AccessService {
@@ -32,7 +33,7 @@ public class AccessService {
      *  1. administrators: their global level everywhere
      *  2. a per-project entry (project_user_list)
      *  3. sub-project that inherits from its parent: the level the user has in the parent, if he can see it
-     *  4. private project: no access, otherwise the global level
+     *  4. no explicit or inherited project role: no access
      */
     public int levelIn(User u, Project p) {
         if (isAdmin(u)) return u.getAccessLevel();
@@ -47,7 +48,7 @@ public class AccessService {
             int pl = levelOf(u, p.getParent(), seen);
             if (pl >= Lookups.VIEWER) return pl;
         }
-        return p.getViewState() == Lookups.VS_PRIVATE ? -1 : u.getAccessLevel();
+        return -1;
     }
 
     /** projectId -> access level, for every project the user may at least view (one query for overrides). */
@@ -83,7 +84,7 @@ public class AccessService {
                 int pl = levelMemo(u, byId.get(parentId), byId, ov, memo, seen);
                 if (pl >= Lookups.VIEWER) l = pl;
             }
-            if (l == Integer.MIN_VALUE) l = p.getViewState() == Lookups.VS_PRIVATE ? -1 : u.getAccessLevel();
+            if (l == Integer.MIN_VALUE) l = -1;
         }
         memo.put(p.getId(), l);
         return l;

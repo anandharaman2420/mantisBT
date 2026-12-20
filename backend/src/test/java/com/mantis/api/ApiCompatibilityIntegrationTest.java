@@ -81,6 +81,14 @@ class ApiCompatibilityIntegrationTest {
         user("dev1", 55);
         user("manager1", 70);
         user("outsider1", 25);
+        com.mantis.test.ProjectAccessTestSupport.grant(members, sample,
+                users.findByUsername("reporter1").orElseThrow(), 25);
+        com.mantis.test.ProjectAccessTestSupport.grant(members, sample,
+                users.findByUsername("reporter2").orElseThrow(), 25);
+        com.mantis.test.ProjectAccessTestSupport.grant(members, sample,
+                users.findByUsername("dev1").orElseThrow(), 55);
+        com.mantis.test.ProjectAccessTestSupport.grant(members, sample,
+                users.findByUsername("manager1").orElseThrow(), 70);
         devUserId = users.findByUsername("dev1").orElseThrow().getId();
 
         reporterToken = login("reporter1", "secret1");

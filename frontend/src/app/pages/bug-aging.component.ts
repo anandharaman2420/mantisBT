@@ -73,7 +73,7 @@ import { agingLevelClass } from './project-features.logic';
           <div class="multi-field">
             <span class="field-label">Eligible issue types</span>
             <div class="chip-checks">
-              @for (o of auth.options('issue_type'); track o.value) {
+              @for (o of auth.options('issueType'); track o.value) {
                 <label class="check-chip">
                   <input type="checkbox" [checked]="config.issueTypes.includes(o.value)"
                          [disabled]="!canEdit()" (change)="toggleNumber(config.issueTypes, o.value)" /> {{ o.label }}
@@ -142,7 +142,7 @@ import { agingLevelClass } from './project-features.logic';
             <label>Issue type
               <select [(ngModel)]="filterIssueType" (ngModelChange)="applyFilters()">
                 <option value="">All types</option>
-                @for (o of auth.options('issue_type'); track o.value) {
+                @for (o of auth.options('issueType'); track o.value) {
                   <option [ngValue]="o.value">{{ o.label }}</option>
                 }
               </select>

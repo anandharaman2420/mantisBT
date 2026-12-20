@@ -45,6 +45,12 @@ export const selectedProjectManagerGuard: CanActivateFn = () => {
     ? true : router.createUrlTree(['/']);
 };
 
+/** Project-scoped pages require a selected project the current user can access. */
+export const selectedProjectGuard: CanActivateFn = () => {
+  const auth = inject(AuthService);
+  return auth.currentProject() ? true : inject(Router).createUrlTree(['/projects']);
+};
+
 /** Scrum Backlog and Sprint pages need SCRUM_BACKLOG entitlement and a Scrum project. */
 export const scrumGuard: CanActivateFn = () => {
   const features = inject(FeatureService);

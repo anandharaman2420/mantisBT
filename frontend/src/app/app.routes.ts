@@ -1,7 +1,7 @@
 import { Routes } from '@angular/router';
 import {
   adminGuard, agileGuard, authGuard, developerOrAdminGuard, kanbanGuard, scrumGuard, selectedAgileGuard,
-  selectedProjectManagerGuard
+  selectedProjectGuard, selectedProjectManagerGuard
 } from './core/auth.guard';
 
 export const routes: Routes = [
@@ -34,7 +34,7 @@ export const routes: Routes = [
       { path: 'agile/reports', canActivate: [agileGuard], loadComponent: () => import('./agile/reports.component').then(m => m.AgileReportsComponent) },
       { path: 'projects', loadComponent: () => import('./pages/projects.component').then(m => m.ProjectsComponent) },
       { path: 'dashboards', canActivate: [selectedAgileGuard], loadComponent: () => import('./pages/dashboards.component').then(m => m.DashboardsComponent) },
-      { path: 'import-export', loadComponent: () => import('./pages/import-export.component').then(m => m.ImportExportComponent) },
+      { path: 'import-export', canActivate: [selectedProjectGuard], loadComponent: () => import('./pages/import-export.component').then(m => m.ImportExportComponent) },
       { path: 'bug-aging', loadComponent: () => import('./pages/bug-aging.component').then(m => m.BugAgingComponent) },
       { path: 'project-config', loadComponent: () => import('./pages/project-config.component').then(m => m.ProjectConfigComponent) },
       { path: 'board-config', canActivate: [selectedAgileGuard], loadComponent: () => import('./pages/board-config.component').then(m => m.BoardConfigComponent) },

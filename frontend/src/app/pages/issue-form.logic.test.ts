@@ -4,7 +4,7 @@ import type { SelectedAttachment } from './issue-form.logic.ts';
 import {
   ATTACHMENT_LIMITS, buildCreatePayload, buildUpdateDiff,
   describeApiError, formatFileSize, isRetryable, parseTags, processIncomingFiles,
-  projectDependentReset, sameTagSet, submitDecision, validateAttachment,
+  availableIssueTypes, issueTypeOptionsFromMeta, parentTypesForIssueType, projectDependentReset, sameTagSet, submitDecision, validateAttachment,
   validateOnlyWhenChanged
 } from './issue-form.logic.ts';
 
@@ -43,7 +43,37 @@ test('sameTagSet ignores order, case and duplicates', () => {
 });
 
 test('projectDependentReset clears parent, category, handler and version', () => {
-  assert.deepEqual(projectDependentReset(), { parentIssueId: null, categoryId: null, handlerId: null, version: '' });
+  assert.deepEqual(projectDependentReset(), {
+    parentIssueId: null, categoryId: null, handlerId: null, issueType: 10,
+    storyPoints: null, acceptanceCriteria: '', startDate: '', dueDate: '', version: ''
+  });
+});
+
+test('Basic projects offer only defects while Agile projects offer supported work item types', () => {
+  const options = [
+    { value: 10, label: 'Bug' }, { value: 20, label: 'Task' }, { value: 30, label: 'User Story' },
+    { value: 40, label: 'Epic' }, { value: 50, label: 'Subtask' }
+  ];
+  assert.deepEqual(availableIssueTypes(false, options), [options[0]]);
+  assert.deepEqual(availableIssueTypes(true, options), options);
+});
+
+test('Agile work item options load from the backend issueType lookup', () => {
+  const meta = {
+    issueType: { 10: 'Bug', 20: 'Task', 30: 'User Story', 40: 'Epic', 50: 'Subtask' }
+  };
+  assert.deepEqual(issueTypeOptionsFromMeta(true, meta), [
+    { value: 10, label: 'Bug' }, { value: 20, label: 'Task' }, { value: 30, label: 'User Story' },
+    { value: 40, label: 'Epic' }, { value: 50, label: 'Subtask' }
+  ]);
+});
+
+test('Agile parent types follow the Epic, Story, Task, Bug and Subtask hierarchy', () => {
+  assert.deepEqual(parentTypesForIssueType(10), [40, 30, 20]);
+  assert.deepEqual(parentTypesForIssueType(20), [40, 30]);
+  assert.deepEqual(parentTypesForIssueType(30), [40]);
+  assert.deepEqual(parentTypesForIssueType(40), []);
+  assert.deepEqual(parentTypesForIssueType(50), [30, 20, 10]);
 });
 
 test('a second submit while a request is in flight is ignored', () => {
@@ -91,6 +121,12 @@ test('create payload sends an optional parent issue and keeps standalone bugs un
 
   const linked = buildCreatePayload({ ...baseForm(), parentIssueId: 21 }, true, {});
   assert.equal(linked.parentIssueId, 21);
+});
+
+test('create payload includes selected Agile work item type and hierarchy parent', () => {
+  const body = buildCreatePayload({ ...baseForm(), issueType: 30, parentIssueId: 21 }, true, {});
+  assert.equal(body.issueType, 30);
+  assert.equal(body.parentIssueId, 21);
 });
 
 test('create payload does not send edit-only workflow fields', () => {

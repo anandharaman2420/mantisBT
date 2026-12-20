@@ -8,6 +8,7 @@ import com.mantis.domain.Project;
 import com.mantis.domain.User;
 import com.mantis.repo.CategoryRepository;
 import com.mantis.repo.ProjectRepository;
+import com.mantis.repo.ProjectUserRepository;
 import com.mantis.repo.UserRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -51,6 +52,7 @@ class AgileHierarchyIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired UserRepository users;
     @Autowired ProjectRepository projects;
+    @Autowired ProjectUserRepository projectUsers;
     @Autowired CategoryRepository categories;
     @Autowired PasswordEncoder encoder;
 
@@ -72,9 +74,9 @@ class AgileHierarchyIntegrationTest {
                 .filter(x -> "General".equals(x.getName())).findFirst().orElseThrow();
         categoryId = c.getId();
 
-        user("agile-dev", 55);
-        user("agile-rep", 25);
-        user("agile-viewer", 10);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, user("agile-dev", 55), 55);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, user("agile-rep", 25), 25);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, user("agile-viewer", 10), 10);
         devToken = login("agile-dev");
         reporterToken = login("agile-rep");
         viewerToken = login("agile-viewer");
@@ -248,6 +250,8 @@ class AgileHierarchyIntegrationTest {
         other.setName("Agile Other " + UUID.randomUUID());
         other.setMethodology(Lookups.METHOD_SCRUM);
         projects.save(other);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, other,
+                users.findByUsername("agile-dev").orElseThrow(), Lookups.DEVELOPER);
         JsonNode otherEpic = json.readTree(mvc.perform(post("/api/agile/epics")
                 .header("Authorization", "Bearer " + devToken).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("projectId", other.getId(),

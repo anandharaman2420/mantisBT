@@ -4,9 +4,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mantis.domain.Issue;
 import com.mantis.domain.Lookups;
+import com.mantis.domain.Project;
 import com.mantis.domain.User;
 import com.mantis.repo.IssueRepository;
 import com.mantis.repo.KanbanWipLimitRepository;
+import com.mantis.repo.ProjectRepository;
+import com.mantis.repo.ProjectUserRepository;
 import com.mantis.repo.UserRepository;
 import com.mantis.service.IssueAuditService;
 import org.junit.jupiter.api.BeforeAll;
@@ -54,6 +57,8 @@ class ProjectFeaturesIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired UserRepository users;
+    @Autowired ProjectRepository projects;
+    @Autowired ProjectUserRepository projectUsers;
     @Autowired PasswordEncoder encoder;
     @Autowired IssueRepository issues;
     @Autowired KanbanWipLimitRepository wipLimits;
@@ -104,7 +109,17 @@ class ProjectFeaturesIntegrationTest {
     }
 
     private Long publicProject(int methodology) throws Exception {
-        return createProject("P11 Public", methodology, Lookups.VS_PUBLIC);
+        Long projectId = createProject("P11 Public", methodology, Lookups.VS_PUBLIC);
+        Project project = projects.findById(projectId).orElseThrow();
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("p11-mgr").orElseThrow(), Lookups.MANAGER);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("p11-dev").orElseThrow(), Lookups.DEVELOPER);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("p11-rep").orElseThrow(), Lookups.REPORTER);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("p11-viewer").orElseThrow(), Lookups.VIEWER);
+        return projectId;
     }
 
     private Long createIssue(String token, Long pid, String summary, Map<String, Object> extra) throws Exception {
@@ -350,7 +365,7 @@ class ProjectFeaturesIntegrationTest {
 
     @Test
     void bugAgingUsesConfiguredThresholdsReferencesAndRealIssueFields() throws Exception {
-        Long pid = publicProject(Lookups.METHOD_BASIC);
+        Long pid = publicProject(Lookups.METHOD_SCRUM);
         Long dueBug = createIssue(devToken, pid, "Overdue bug",
                 Map.of("issueType", Lookups.TYPE_BUG, "priority", 50,
                         "dueDate", LocalDate.now(ZoneOffset.UTC).minusDays(20).toString()));
@@ -531,7 +546,7 @@ class ProjectFeaturesIntegrationTest {
 
     @Test
     void customFieldRulesApplyPerIssueTypeAndExposeProjectConfiguration() throws Exception {
-        Long pid = publicProject(Lookups.METHOD_BASIC);
+        Long pid = publicProject(Lookups.METHOD_SCRUM);
         String name = "Env-" + UUID.randomUUID().toString().substring(0, 8);
         Map<String, Object> fieldForm = new LinkedHashMap<>();
         fieldForm.put("name", name); fieldForm.put("description", "Target environment");
@@ -618,7 +633,7 @@ class ProjectFeaturesIntegrationTest {
 
     @Test
     void savedFilterSharingAndAdvancedQueryEngine() throws Exception {
-        Long pid = publicProject(Lookups.METHOD_BASIC);
+        Long pid = publicProject(Lookups.METHOD_SCRUM);
         Long other = publicProject(Lookups.METHOD_BASIC);
 
         // custom field for filter matching

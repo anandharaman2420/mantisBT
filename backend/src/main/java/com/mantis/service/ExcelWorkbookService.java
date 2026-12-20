@@ -52,6 +52,14 @@ public class ExcelWorkbookService {
             "AuditLastStatusChange", "AuditAssignedDate", "AuditResolvedDate", "AuditClosedDate",
             "AuditReopenedDate", "AuditFixedDate", "AuditLastCommentDate");
 
+    public static final List<String> BASIC_ISSUE_HEADERS = List.of(
+            "ExternalKey", "Summary", "Description", "StepsToReproduce", "AdditionalInformation",
+            "Status", "Priority", "Severity", "Resolution", "Category", "Assignee", "Reporter",
+            "TargetVersion", "FixedInVersion", "Tags", "ViewState", "Platform", "OS", "OSBuild",
+            "Build", "Reproducibility", "Projection", "ETA", "Sticky", "AuditLastStatusChange",
+            "AuditAssignedDate", "AuditResolvedDate", "AuditClosedDate", "AuditReopenedDate",
+            "AuditFixedDate", "AuditLastCommentDate");
+
     public static final List<String> SPRINT_HEADERS = List.of(
             "SprintKey", "Name", "Status", "StartDate", "EndDate", "Goal", "IssueKey");
 
@@ -69,29 +77,57 @@ public class ExcelWorkbookService {
 
     public static final List<String> ALL_SHEETS = List.of(INSTRUCTIONS, PROJECT, EPICS, STORIES, TASKS, BUGS,
             SUBTASKS, SPRINTS, RELEASES, ASSIGNMENTS, CUSTOM_FIELDS, ISSUE_LINKS);
+    public static final List<String> BASIC_SHEETS = List.of(INSTRUCTIONS, PROJECT, BUGS, RELEASES,
+            CUSTOM_FIELDS, ISSUE_LINKS);
 
     // ------------------------------------------------------------------ templates
 
     public byte[] template(boolean sample) {
+        return template(sample, Lookups.METHOD_SCRUM);
+    }
+
+    public byte[] template(boolean sample, int methodology) {
+        boolean agile = methodology != Lookups.METHOD_BASIC;
         try (Workbook wb = new XSSFWorkbook()) {
             createStyles(wb);
-            writeInstructions(wb);
-            writeProject(wb, sample ? "Sample Project" : "", sample ? 5 : 0,
+            writeInstructions(wb, methodology);
+            writeProject(wb, sample ? "Sample Project" : "", sample ? (agile ? 5 : 1) : 0,
                     sample ? "Use CREATE_OR_UPDATE for the sample file" : "");
-            for (String sheet : ISSUE_SHEETS) {
-                createSheet(wb, sheet, ISSUE_HEADERS);
+            if (agile) {
+                for (String sheet : ISSUE_SHEETS) createSheet(wb, sheet, ISSUE_HEADERS);
+                createSheet(wb, SPRINTS, SPRINT_HEADERS);
+                createSheet(wb, ASSIGNMENTS, ASSIGNMENT_HEADERS);
+            } else {
+                createSheet(wb, BUGS, BASIC_ISSUE_HEADERS);
             }
-            createSheet(wb, SPRINTS, SPRINT_HEADERS);
             createSheet(wb, RELEASES, RELEASE_HEADERS);
-            createSheet(wb, ASSIGNMENTS, ASSIGNMENT_HEADERS);
             createSheet(wb, CUSTOM_FIELDS, CUSTOM_FIELD_HEADERS);
             createSheet(wb, ISSUE_LINKS, LINK_HEADERS);
 
-            if (sample) writeSampleRows(wb);
+            if (sample) {
+                if (agile) writeSampleRows(wb);
+                else writeBasicSampleRows(wb);
+            }
             return toBytes(wb);
         } catch (IOException e) {
             throw new IllegalStateException("Could not generate Excel template", e);
         }
+    }
+
+    private void writeBasicSampleRows(Workbook wb) {
+        Map<String, Object> bug = new LinkedHashMap<>();
+        bug.put("ExternalKey", "SAMPLE-BUG-1");
+        bug.put("Summary", "Sample bug");
+        bug.put("Description", "Something does not work as expected");
+        bug.put("StepsToReproduce", "1. Run the application\n2. Observe the problem");
+        bug.put("Status", "new");
+        bug.put("Priority", "normal");
+        bug.put("Severity", "minor");
+        bug.put("Resolution", "open");
+        bug.put("Reproducibility", "always");
+        bug.put("ViewState", "public");
+        appendMappedRow(sheet(wb, BUGS), BASIC_ISSUE_HEADERS, bug);
+        appendRow(sheet(wb, RELEASES), List.of("1.0", "Sample release", "false", "false", ""));
     }
 
     private void writeSampleRows(Workbook wb) {
@@ -130,28 +166,33 @@ public class ExcelWorkbookService {
         appendRow(sheet(wb, CUSTOM_FIELDS), List.of(bugKey, "Example Field", "Example value", "String"));
     }
 
-    private void writeInstructions(Workbook wb) {
+    private void writeInstructions(Workbook wb, int methodology) {
         Sheet s = wb.createSheet(INSTRUCTIONS);
         CellStyle title = wb.createCellStyle();
         Font f = wb.createFont(); f.setBold(true); f.setFontHeightInPoints((short) 14);
         title.setFont(f);
         int r = 0;
-        addText(s, r++, "MantisBT Phase 11 - Excel Import / Export Workbook", title);
+        boolean agile = methodology != Lookups.METHOD_BASIC;
+        addText(s, r++, "MantisBT - Excel Import / Export Workbook", title);
         addText(s, r++, "Template version: " + TEMPLATE_VERSION, null);
         addText(s, r++, "", null);
         addText(s, r++, "How to use this workbook:", title);
-        addText(s, r++, "1. Fill in the issue sheets (Epics, Stories, Tasks, Bugs, Subtasks). ExternalKey is required and must be unique inside the project.", null);
+        addText(s, r++, agile
+                ? "1. Fill in the issue sheets (Epics, Stories, Tasks, Bugs, Subtasks). ExternalKey is required and must be unique inside the project."
+                : "1. Fill in the Bugs sheet. ExternalKey is required and must be unique inside the project.", null);
         addText(s, r++, "2. ExternalKey is the stable key used to update an existing issue on re-import. Never change it for a row you want to update.", null);
         addText(s, r++, "3. Exported legacy issues use ISSUE-<id> as their key. Re-importing that key matches the same issue and never creates a duplicate.", null);
-        addText(s, r++, "4. ParentKey and EpicKey reference ExternalKey values. Parents are imported before children. Missing parents, circular parents and duplicate keys are reported and rejected.", null);
+        if (agile) addText(s, r++, "4. ParentKey and EpicKey reference ExternalKey values. Parents are imported before children. Missing parents, circular parents and duplicate keys are reported and rejected.", null);
         addText(s, r++, "5. Import modes: CREATE_NEW (reject rows whose key already exists), UPDATE_EXISTING (only update existing rows), CREATE_OR_UPDATE (safe re-import).", null);
         addText(s, r++, "6. Dates use yyyy-MM-dd. Status / Priority / Severity / Resolution / ViewState accept either the label (e.g. new, normal, major, public) or the numeric Mantis id.", null);
-        addText(s, r++, "7. IssueType is implied by the sheet name. The optional IssueType cell must match the sheet (Epic, User Story, Task, Bug, Subtask).", null);
+        if (agile) addText(s, r++, "7. IssueType is implied by the sheet name. The optional IssueType cell must match the sheet (Epic, User Story, Task, Bug, Subtask).", null);
         addText(s, r++, "8. Assignee is a Mantis username. Unknown users or users without developer access are reported in warnings and left unassigned.", null);
-        addText(s, r++, "9. Category, Release (TargetVersion / FixedInVersion) and Sprint values are created on demand when they do not exist yet; the preview lists a warning for each new value.", null);
-        addText(s, r++, "10. Sprints sheet: one row per sprint/issue membership. SprintKey identifies the sprint; Name, Status (FUTURE/ACTIVE/COMPLETED), StartDate, EndDate, Goal define it; IssueKey adds an issue.", null);
+        addText(s, r++, agile
+                ? "9. Category, Release (TargetVersion / FixedInVersion) and Sprint values are created on demand when they do not exist yet; the preview lists a warning for each new value."
+                : "9. Categories and Releases (TargetVersion / FixedInVersion) are created on demand when they do not exist yet; the preview lists a warning for each new value.", null);
+        if (agile) addText(s, r++, "10. Sprints sheet: one row per sprint/issue membership. SprintKey identifies the sprint; Name, Status (FUTURE/ACTIVE/COMPLETED), StartDate, EndDate, Goal define it; IssueKey adds an issue.", null);
         addText(s, r++, "11. Releases sheet defines project versions. IssueKey is optional and sets the issue's target release to that version.", null);
-        addText(s, r++, "12. Users/Assignments sheet lists project members and issue assignments. Usernames are matched to existing users; users are never created by the importer.", null);
+        if (agile) addText(s, r++, "12. Users/Assignments sheet lists project members and issue assignments. Usernames are matched to existing users; users are never created by the importer.", null);
         addText(s, r++, "13. CustomFields sheet stores one row per issue and field: ExternalKey, FieldName, FieldValue, FieldType. FieldType is informational.", null);
         addText(s, r++, "14. IssueLinks sheet: SourceKey, TargetKey, RelationshipType (related to, duplicate of, parent of, child of, has duplicate, or the Mantis numeric id 0-4).", null);
         addText(s, r++, "15. Reporter, audit columns (Audit*) and timestamps are export-only and read-only on import. They are never overwritten with invented values.", null);
@@ -173,14 +214,22 @@ public class ExcelWorkbookService {
     // ------------------------------------------------------------------ export + error workbook builders
 
     public Workbook newWorkbook(boolean withInstructions) {
+        return newWorkbook(withInstructions, Lookups.METHOD_SCRUM);
+    }
+
+    public Workbook newWorkbook(boolean withInstructions, int methodology) {
         Workbook wb = new XSSFWorkbook();
         createStyles(wb);
-        if (withInstructions) writeInstructions(wb);
+        if (withInstructions) writeInstructions(wb, methodology);
         return wb;
     }
 
     public Sheet createIssueSheet(Workbook wb, String name) {
         return createSheet(wb, name, ISSUE_HEADERS);
+    }
+
+    public Sheet createIssueSheet(Workbook wb, String name, List<String> headers) {
+        return createSheet(wb, name, headers);
     }
 
     public Sheet createSprintSheet(Workbook wb) { return createSheet(wb, SPRINTS, SPRINT_HEADERS); }
@@ -204,6 +253,12 @@ public class ExcelWorkbookService {
             else if (v instanceof Boolean b) c.setCellValue(b);
             else c.setCellValue(String.valueOf(v));
         }
+    }
+
+    private void appendMappedRow(Sheet sheet, List<String> headers, Map<String, ?> values) {
+        appendRow(sheet, headers.stream()
+                .map(header -> values.containsKey(header) ? values.get(header) : "")
+                .toList());
     }
 
     private Sheet createSheet(Workbook wb, String name, List<String> headers) {

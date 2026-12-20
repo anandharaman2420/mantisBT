@@ -120,7 +120,7 @@ public class ExcelImportExportService {
     public byte[] template(User me, Long projectId, boolean sample) {
         Project p = access.projectOrThrow(projectId);
         access.require(me, p, Lookups.VIEWER);
-        return workbook.template(sample);
+        return workbook.template(sample, p.getMethodology());
     }
 
     @Transactional(readOnly = true)
@@ -129,6 +129,9 @@ public class ExcelImportExportService {
         Project p = access.projectOrThrow(projectId);
         access.require(me, p, Lookups.VIEWER);
         String mode = scope == null || scope.isBlank() ? "ALL" : scope.trim().toUpperCase(Locale.ROOT);
+        boolean agile = p.getMethodology() != Lookups.METHOD_BASIC;
+        if (!agile && (mode.equals("SPRINT") || mode.equals("EPIC") || mode.equals("HIERARCHY")))
+            throw bad("Sprint and epic exports are only available for Agile projects");
 
         List<Issue> allProject = issues.findByProjectIdOrderByIdAsc(projectId);
         Map<Long, Issue> byId = new LinkedHashMap<>();
@@ -222,6 +225,7 @@ public class ExcelImportExportService {
             }
             default -> throw bad("Unsupported export scope: " + scope);
         }
+        if (!agile) selected.removeIf(i -> i.getIssueType() != Lookups.TYPE_BUG);
         selected.sort(Comparator.comparing(Issue::getId));
         Map<Long, Issue> selectedById = new LinkedHashMap<>();
         for (Issue i : selected) selectedById.put(i.getId(), i);
@@ -233,13 +237,18 @@ public class ExcelImportExportService {
                         .get("exportAuditColumns"))
                 : includeAudit;
 
-        try (Workbook out = workbook.newWorkbook(true)) {
+        List<String> issueSheetNames = agile ? ExcelWorkbookService.ISSUE_SHEETS
+                : List.of(ExcelWorkbookService.BUGS);
+        List<String> issueHeaders = agile ? ExcelWorkbookService.ISSUE_HEADERS
+                : ExcelWorkbookService.BASIC_ISSUE_HEADERS;
+        try (Workbook out = workbook.newWorkbook(true, p.getMethodology())) {
             workbook.writeProjectSheet(out, p.getName(), selected.size(), null);
             Map<String, Sheet> issueSheets = new LinkedHashMap<>();
-            for (String name : ExcelWorkbookService.ISSUE_SHEETS) issueSheets.put(name, workbook.createIssueSheet(out, name));
-            Sheet sprintSheet = workbook.createSprintSheet(out);
+            for (String name : issueSheetNames)
+                issueSheets.put(name, workbook.createIssueSheet(out, name, issueHeaders));
+            Sheet sprintSheet = agile ? workbook.createSprintSheet(out) : null;
             Sheet releaseSheet = workbook.createReleaseSheet(out);
-            Sheet assignmentSheet = workbook.createAssignmentSheet(out);
+            Sheet assignmentSheet = agile ? workbook.createAssignmentSheet(out) : null;
             Sheet customFieldSheet = workbook.createCustomFieldSheet(out);
             Sheet linkSheet = workbook.createLinkSheet(out);
 
@@ -294,30 +303,36 @@ public class ExcelImportExportService {
                 } else {
                     for (int k = 0; k < 7; k++) row.add("");
                 }
-                workbook.appendRow(issueSheets.get(sheetName), row);
+                Map<String, Object> rowByHeader = new HashMap<>();
+                for (int column = 0; column < ExcelWorkbookService.ISSUE_HEADERS.size(); column++)
+                    rowByHeader.put(ExcelWorkbookService.ISSUE_HEADERS.get(column), row.get(column));
+                workbook.appendRow(issueSheets.get(sheetName), issueHeaders.stream()
+                        .map(header -> rowByHeader.getOrDefault(header, "")).toList());
             }
 
             // sprints + memberships
-            List<Sprint> projectSprints = sprints.findByProjectIdOrderByCreatedAtDescIdDesc(projectId);
-            for (Sprint sp : projectSprints) {
-                List<SprintIssue> members = sprintIssues.findBySprintIdOrderByIdAsc(sp.getId());
-                boolean wrote = false;
-                for (SprintIssue si : members) {
-                    Issue i = si.getIssue();
-                    if (!i.getProject().getId().equals(projectId)) continue;
-                    String k = keyOf(i);
-                    if (!selectedKeys.contains(k)) continue;
-                    workbook.appendRow(sprintSheet, List.of(sp.getName(), sp.getName(), sp.getStatus().name(),
-                            sp.getStartDate() == null ? "" : sp.getStartDate().toString(),
-                            sp.getEndDate() == null ? "" : sp.getEndDate().toString(),
-                            sp.getGoal() == null ? "" : sp.getGoal(), k));
-                    wrote = true;
-                }
-                if (!wrote && selectedKeys.isEmpty()) {
-                    workbook.appendRow(sprintSheet, List.of(sp.getName(), sp.getName(), sp.getStatus().name(),
-                            sp.getStartDate() == null ? "" : sp.getStartDate().toString(),
-                            sp.getEndDate() == null ? "" : sp.getEndDate().toString(),
-                            sp.getGoal() == null ? "" : sp.getGoal(), ""));
+            if (agile) {
+                List<Sprint> projectSprints = sprints.findByProjectIdOrderByCreatedAtDescIdDesc(projectId);
+                for (Sprint sp : projectSprints) {
+                    List<SprintIssue> members = sprintIssues.findBySprintIdOrderByIdAsc(sp.getId());
+                    boolean wrote = false;
+                    for (SprintIssue si : members) {
+                        Issue i = si.getIssue();
+                        if (!i.getProject().getId().equals(projectId)) continue;
+                        String k = keyOf(i);
+                        if (!selectedKeys.contains(k)) continue;
+                        workbook.appendRow(sprintSheet, List.of(sp.getName(), sp.getName(), sp.getStatus().name(),
+                                sp.getStartDate() == null ? "" : sp.getStartDate().toString(),
+                                sp.getEndDate() == null ? "" : sp.getEndDate().toString(),
+                                sp.getGoal() == null ? "" : sp.getGoal(), k));
+                        wrote = true;
+                    }
+                    if (!wrote && selectedKeys.isEmpty()) {
+                        workbook.appendRow(sprintSheet, List.of(sp.getName(), sp.getName(), sp.getStatus().name(),
+                                sp.getStartDate() == null ? "" : sp.getStartDate().toString(),
+                                sp.getEndDate() == null ? "" : sp.getEndDate().toString(),
+                                sp.getGoal() == null ? "" : sp.getGoal(), ""));
+                    }
                 }
             }
 
@@ -328,20 +343,22 @@ public class ExcelImportExportService {
             }
 
             // users / assignments
-            List<ProjectUser> members = projectUsers.findByProjectId(projectId);
-            Set<Long> memberIds = new LinkedHashSet<>();
-            for (ProjectUser pu : members) {
-                if (!memberIds.add(pu.getUser().getId())) continue;
-                User u = pu.getUser();
-                workbook.appendRow(assignmentSheet, List.of(u.getUsername(), u.getRealname() == null ? "" : u.getRealname(),
-                        u.getEmail() == null ? "" : u.getEmail(), String.valueOf(pu.getAccessLevel()), "MEMBER", ""));
-            }
-            for (Issue i : selected) {
-                if (i.getHandler() == null) continue;
-                User u = i.getHandler();
-                workbook.appendRow(assignmentSheet, List.of(u.getUsername(), u.getRealname() == null ? "" : u.getRealname(),
-                        u.getEmail() == null ? "" : u.getEmail(),
-                        String.valueOf(access.levelIn(u, p)), "ASSIGNEE", keyOf(i)));
+            if (agile) {
+                List<ProjectUser> members = projectUsers.findByProjectId(projectId);
+                Set<Long> memberIds = new LinkedHashSet<>();
+                for (ProjectUser pu : members) {
+                    if (!memberIds.add(pu.getUser().getId())) continue;
+                    User u = pu.getUser();
+                    workbook.appendRow(assignmentSheet, List.of(u.getUsername(), u.getRealname() == null ? "" : u.getRealname(),
+                            u.getEmail() == null ? "" : u.getEmail(), String.valueOf(pu.getAccessLevel()), "MEMBER", ""));
+                }
+                for (Issue i : selected) {
+                    if (i.getHandler() == null) continue;
+                    User u = i.getHandler();
+                    workbook.appendRow(assignmentSheet, List.of(u.getUsername(), u.getRealname() == null ? "" : u.getRealname(),
+                            u.getEmail() == null ? "" : u.getEmail(),
+                            String.valueOf(access.levelIn(u, p)), "ASSIGNEE", keyOf(i)));
+                }
             }
 
             // custom fields
@@ -774,6 +791,9 @@ public class ExcelImportExportService {
                     String key = firstNonBlank(sr.get("ExternalKey"), sr.get("Key"));
                     r.key = key == null ? "" : key.trim();
                     plan.issueRows.add(r);
+                    if (p.getMethodology() == Lookups.METHOD_BASIC && sheetType != Lookups.TYPE_BUG)
+                        error(plan, r, sheetName, sr.rowNumber(), "IssueType",
+                                "Agile work items cannot be imported into a Basic project");
                 }
             }
             if (plan.issueRows.size() > plan.maxRows)
@@ -855,8 +875,18 @@ public class ExcelImportExportService {
 
             // --- validate each issue row
             for (IssueRow r : plan.issueRows) {
-                if (r.key.isEmpty()) continue;
+                if (r.key.isEmpty() || r.rejected) continue;
                 validateIssueRow(plan, r, p, categoriesByName, versionsByName, usersByName, legacyIssues, lvl(me, p));
+                if (p.getMethodology() == Lookups.METHOD_BASIC) {
+                    for (String field : List.of("StoryPoints", "AcceptanceCriteria", "StartDate", "DueDate",
+                            "EpicKey", "ParentKey", "Sprint")) {
+                        if (!r.cells.get(field).isBlank()) {
+                            error(plan, r, r.sheet, r.row, field,
+                                    "Agile planning fields cannot be imported into a Basic project");
+                            break;
+                        }
+                    }
+                }
                 // custom fields for this row
                 List<CfRow> cfs = cfByKey.get(r.key);
                 if (cfs != null) {
@@ -1186,8 +1216,15 @@ public class ExcelImportExportService {
                              Map<String, Long> existingIds, Map<Long, Integer> existingTypes) {
         Sheet sh = workbook.sheet(wb, ExcelWorkbookService.SPRINTS);
         if (sh == null) return;
+        List<SheetRow> rows = workbook.readRows(wb, sh, SPRINT_HEADERS);
+        if (p.getMethodology() == Lookups.METHOD_BASIC) {
+            for (SheetRow row : rows)
+                plan.errors.add(new ImportRowIssue(ExcelWorkbookService.SPRINTS, row.rowNumber(), "Sprint",
+                        "Sprints cannot be imported into a Basic project", "ERROR", null));
+            return;
+        }
         Map<String, PlannedSprint> byKey = new LinkedHashMap<>();
-        for (SheetRow sr : workbook.readRows(wb, sh, SPRINT_HEADERS)) {
+        for (SheetRow sr : rows) {
             String sprintKey = firstNonBlank(sr.get("SprintKey"), sr.get("Name"));
             if (sprintKey.isEmpty()) {
                 plan.errors.add(new ImportRowIssue(ExcelWorkbookService.SPRINTS, sr.rowNumber(), "SprintKey",

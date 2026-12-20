@@ -6,8 +6,6 @@ import { AuthService } from '../core/auth.service';
 import { ApiService } from '../core/api.service';
 import { FeatureService } from '../core/feature.service';
 import { errMsg } from '../core/auth.interceptor';
-import { BulkCategoriesComponent } from '../shared/bulk-categories.component';
-import { BulkMembersComponent } from '../shared/bulk-members.component';
 import { BulkVersionsComponent } from '../shared/bulk-versions.component';
 import { CopySetupComponent } from '../shared/copy-setup.component';
 import { ACCESS, CategoryView, CustomFieldView, MemberView, METHODOLOGY, NewsView, ProjectView, UserRef, VersionView } from '../core/models';
@@ -18,8 +16,7 @@ import { CollapsiblePanelComponent } from '../shared/collapsible-panel.component
   selector: 'app-projects',
   standalone: true,
   imports: [
-    FormsModule, DatePipe, BulkCategoriesComponent, BulkVersionsComponent, 
-    BulkMembersComponent, CopySetupComponent, IconComponent, CollapsiblePanelComponent
+    FormsModule, DatePipe, BulkVersionsComponent, CopySetupComponent, IconComponent, CollapsiblePanelComponent
   ],
   template: `
   <div class="projects-page">
@@ -272,7 +269,6 @@ import { CollapsiblePanelComponent } from '../shared/collapsible-panel.component
                 </div>
               </div>
 
-              <app-bulk-categories [projectId]="sel.id" (done)="setTab('Categories')" />
             </div>
           }
 
@@ -354,6 +350,7 @@ import { CollapsiblePanelComponent } from '../shared/collapsible-panel.component
                 </tbody>
               </table>
 
+              @if (auth.isAdmin() || (auth.user()?.accessLevel ?? 0) >= ACCESS.DEVELOPER) {
               <div class="add-subitem-card">
                 <div class="row">
                   <div class="grow form-group">
@@ -379,8 +376,9 @@ import { CollapsiblePanelComponent } from '../shared/collapsible-panel.component
                   </div>
                 </div>
               </div>
-
-              <app-bulk-members [projectId]="sel.id" [myAccess]="sel.myAccess" (done)="setTab('Project members')" />
+              } @else {
+                <p class="muted tab-instruction">To add or import project members, use Import / Export → Import → Project members.</p>
+              }
             </div>
           }
 
@@ -630,6 +628,7 @@ export class ProjectsComponent {
   private api = inject(ApiService);
   private router = inject(Router);
   MANAGER = ACCESS.MANAGER;
+  ACCESS = ACCESS;
   error = '';
   np: any = { name: '', status: 10, viewState: 10, parentId: null, methodology: METHODOLOGY.BASIC };
   sel: ProjectView | null = null;
@@ -690,7 +689,9 @@ export class ProjectsComponent {
     this.tab = 'Details';
     this.error = '';
     this.api.assignable(p.id).subscribe(u => this.devs = u);
-    this.api.userLookup().subscribe(u => this.allUsers = u);
+    this.allUsers = [];
+    if (this.auth.isAdmin() || (this.auth.user()?.accessLevel ?? 0) >= ACCESS.DEVELOPER)
+      this.api.userLookup().subscribe({ next: u => this.allUsers = u, error: this.fail });
     this.setTab('Details');
   }
 

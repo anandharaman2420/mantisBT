@@ -1,6 +1,8 @@
 import type { IssueForm } from '../core/models';
 import type { ValidatorFn } from '@angular/forms';
 
+const ISSUE_TYPE = { BUG: 10, TASK: 20, STORY: 30, EPIC: 40, SUBTASK: 50 } as const;
+
 /**
  * Pure helpers behind the issue form (create payload, update diff, error mapping).
  * Kept free of Angular so they can be unit-tested with the Node test runner.
@@ -18,8 +20,40 @@ export function sameTagSet(a: string[], b: string[]): boolean {
 }
 
 /** The values that must be cleared when the selected project changes. */
-export function projectDependentReset(): { parentIssueId: null; categoryId: null; handlerId: null; version: '' } {
-  return { parentIssueId: null, categoryId: null, handlerId: null, version: '' };
+export function projectDependentReset(): {
+  parentIssueId: null; categoryId: null; handlerId: null; issueType: number;
+  storyPoints: null; acceptanceCriteria: ''; startDate: ''; dueDate: ''; version: ''
+} {
+  return {
+    parentIssueId: null, categoryId: null, handlerId: null, issueType: ISSUE_TYPE.BUG,
+    storyPoints: null, acceptanceCriteria: '', startDate: '', dueDate: '', version: ''
+  };
+}
+
+export function availableIssueTypes<T extends { value: number }>(isAgileProject: boolean, options: T[]): T[] {
+  return isAgileProject ? options : options.filter(option => option.value === ISSUE_TYPE.BUG);
+}
+
+export function issueTypeOptionsFromMeta(
+  isAgileProject: boolean,
+  meta: Record<string, Record<string, string>>
+): { value: number; label: string }[] {
+  const options = Object.entries(meta.issueType ?? {}).map(([value, label]) => ({ value: Number(value), label }));
+  return availableIssueTypes(isAgileProject, options);
+}
+
+export function parentTypesForIssueType(issueType: number): number[] {
+  switch (issueType) {
+    case ISSUE_TYPE.BUG: return [ISSUE_TYPE.EPIC, ISSUE_TYPE.STORY, ISSUE_TYPE.TASK];
+    case ISSUE_TYPE.TASK: return [ISSUE_TYPE.EPIC, ISSUE_TYPE.STORY];
+    case ISSUE_TYPE.STORY: return [ISSUE_TYPE.EPIC];
+    case ISSUE_TYPE.SUBTASK: return [ISSUE_TYPE.STORY, ISSUE_TYPE.TASK, ISSUE_TYPE.BUG];
+    default: return [];
+  }
+}
+
+export function requiresParentIssue(issueType: number): boolean {
+  return issueType === ISSUE_TYPE.SUBTASK;
 }
 
 export type SubmitDecision = 'ignore' | 'blocked' | 'submit';
@@ -51,6 +85,7 @@ export function buildCreatePayload(
 ): IssueForm {
   const body: IssueForm = {
     projectId: v.projectId,
+    issueType: v.issueType ?? ISSUE_TYPE.BUG,
     categoryId: v.categoryId ?? null,
     reproducibility: v.reproducibility,
     severity: v.severity,
@@ -69,8 +104,12 @@ export function buildCreatePayload(
     customFields
   };
   if (canAssign && v.handlerId != null) body.handlerId = v.handlerId;
-  // optional hierarchy link (bugs only on this form); omit for standalone reports
+  // optional hierarchy link; omit for standalone work items
   if (v.parentIssueId != null) body.parentIssueId = v.parentIssueId;
+  if (v.storyPoints != null && v.storyPoints !== '') body.storyPoints = Number(v.storyPoints);
+  if (v.acceptanceCriteria) body.acceptanceCriteria = String(v.acceptanceCriteria).trim();
+  if (v.startDate) body.startDate = v.startDate;
+  if (v.dueDate) body.dueDate = v.dueDate;
   return body;
 }
 

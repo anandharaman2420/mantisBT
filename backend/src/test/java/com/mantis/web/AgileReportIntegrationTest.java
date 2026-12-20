@@ -3,7 +3,10 @@ package com.mantis.web;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mantis.domain.Lookups;
+import com.mantis.domain.Project;
 import com.mantis.domain.User;
+import com.mantis.repo.ProjectRepository;
+import com.mantis.repo.ProjectUserRepository;
 import com.mantis.repo.UserRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -49,6 +52,8 @@ class AgileReportIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired ProjectRepository projects;
+    @Autowired ProjectUserRepository projectUsers;
     @Autowired UserRepository users;
     @Autowired PasswordEncoder encoder;
 
@@ -56,12 +61,13 @@ class AgileReportIntegrationTest {
     String devToken;
     String viewerToken;
     Long devId;
+    Long viewerId;
 
     @BeforeAll
     void setUp() throws Exception {
         User dev = user("report-dev", Lookups.DEVELOPER);
         devId = dev.getId();
-        user("report-viewer", Lookups.VIEWER);
+        viewerId = user("report-viewer", Lookups.VIEWER).getId();
 
         adminToken = login("administrator", "root");
         devToken = login("report-dev", "secret1");
@@ -92,7 +98,15 @@ class AgileReportIntegrationTest {
         MvcResult r = mvc.perform(post("/api/projects").header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body))).andReturn();
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
-        return json.readTree(r.getResponse().getContentAsString()).get("id").asLong();
+        Long projectId = json.readTree(r.getResponse().getContentAsString()).get("id").asLong();
+        if (viewState == null || viewState != Lookups.VS_PRIVATE) {
+            Project project = projects.findById(projectId).orElseThrow();
+            com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                    users.findById(devId).orElseThrow(), Lookups.DEVELOPER);
+            com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                    users.findById(viewerId).orElseThrow(), Lookups.VIEWER);
+        }
+        return projectId;
     }
 
     private Long createEpic(Long projectId, String summary) throws Exception {

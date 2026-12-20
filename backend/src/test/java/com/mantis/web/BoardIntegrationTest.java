@@ -3,7 +3,10 @@ package com.mantis.web;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mantis.domain.Lookups;
+import com.mantis.domain.Project;
 import com.mantis.domain.User;
+import com.mantis.repo.ProjectRepository;
+import com.mantis.repo.ProjectUserRepository;
 import com.mantis.repo.UserRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -44,6 +47,8 @@ class BoardIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired ProjectRepository projects;
+    @Autowired ProjectUserRepository projectUsers;
     @Autowired UserRepository users;
     @Autowired PasswordEncoder encoder;
 
@@ -103,7 +108,23 @@ class BoardIntegrationTest {
         MvcResult r = mvc.perform(post("/api/projects").header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body))).andReturn();
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
-        return json.readTree(r.getResponse().getContentAsString()).get("id").asLong();
+        Long projectId = json.readTree(r.getResponse().getContentAsString()).get("id").asLong();
+        if (viewState == Lookups.VS_PUBLIC) {
+            grantTeam(projectId);
+        }
+        return projectId;
+    }
+
+    private void grantTeam(Long projectId) {
+        Project project = projects.findById(projectId).orElseThrow();
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("board-mgr").orElseThrow(), Lookups.MANAGER);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("board-dev").orElseThrow(), Lookups.DEVELOPER);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("board-rep").orElseThrow(), Lookups.REPORTER);
+        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+                users.findByUsername("board-viewer").orElseThrow(), Lookups.VIEWER);
     }
 
     private Long createIssue(Long projectId, String summary, Integer issueType, Long handlerId) throws Exception {

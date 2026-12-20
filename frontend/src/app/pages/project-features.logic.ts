@@ -108,9 +108,17 @@ export function nextWidgetPosition(widgets: DashboardWidgetView[]): number {
 }
 
 export function layoutItems(widgets: DashboardWidgetView[]): DashboardLayoutItem[] {
-  return [...widgets]
-    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
-    .map((w, index) => ({ widgetId: w.id, position: index, width: w.width, height: w.height }));
+  return widgets.map((w, index) => ({ widgetId: w.id, position: index, width: w.width, height: w.height }));
+}
+
+export function resizeWidgetDimensions(
+  width: number,
+  height: number,
+  widthDelta: number,
+  heightDelta: number
+): { width: number; height: number } {
+  const clamp = (value: number) => Math.min(12, Math.max(3, Math.trunc(value)));
+  return { width: clamp(width + widthDelta), height: clamp(height + heightDelta) };
 }
 
 export function chartTypeFor(visualization: string | null | undefined): 'bar' | 'line' | 'pie' | 'doughnut' | 'table' | 'kpi' {
@@ -296,6 +304,24 @@ export function importActionLabel(action: string): string {
     case 'SKIP': return 'Skipped';
     default: return action || 'Unknown';
   }
+}
+
+export type ImportSection = 'issues' | 'categories' | 'members';
+const BASIC_METHODOLOGY = 10;
+
+export function importSectionsForMethodology(methodology: number | null | undefined): ImportSection[] {
+  return methodology === BASIC_METHODOLOGY
+    ? ['issues', 'categories', 'members']
+    : ['issues', 'members'];
+}
+
+export type ExportScope = 'ALL' | 'BUGS' | 'SELECTIVE' | 'SPRINT' | 'EPIC' | 'FILTER';
+
+export function exportScopesForMethodology(methodology: number | null | undefined): ExportScope[] {
+  const basic = methodology === BASIC_METHODOLOGY;
+  return basic
+    ? ['ALL', 'BUGS', 'SELECTIVE', 'FILTER']
+    : ['ALL', 'BUGS', 'SELECTIVE', 'SPRINT', 'EPIC', 'FILTER'];
 }
 
 export function agingLevelClass(level: string | null | undefined): string {

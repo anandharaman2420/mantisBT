@@ -3,19 +3,24 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
-import { canImportProjectData, canViewProjectImportHistory } from '../core/project-access.logic';
+import { canImportProjectData, canViewProjectImportHistory, METHODOLOGY } from '../core/project-access.logic';
 import { errMsg } from '../core/auth.interceptor';
 import {
   ImportJobView, ImportReport, ImportResultView, IssueSummary, SavedFilterView, SprintSummaryView
 } from '../core/models';
 import { IconComponent } from '../shared/icon.component';
-import { importActionLabel, summarizeImportReport } from './project-features.logic';
+import { BulkCategoriesComponent } from '../shared/bulk-categories.component';
+import { BulkMembersComponent } from '../shared/bulk-members.component';
+import {
+  ExportScope, ImportSection, exportScopesForMethodology, importActionLabel,
+  importSectionsForMethodology, summarizeImportReport
+} from './project-features.logic';
 
 /** Phase 11: editable Excel templates, scoped export, preview/execute import with job tracking. */
 @Component({
   selector: 'app-import-export',
   standalone: true,
-  imports: [FormsModule, DatePipe, IconComponent],
+  imports: [FormsModule, DatePipe, IconComponent, BulkCategoriesComponent, BulkMembersComponent],
   template: `
   <div class="import-export-page">
     <div class="page-header">
@@ -24,7 +29,13 @@ import { importActionLabel, summarizeImportReport } from './project-features.log
           Excel Import &amp; Export
           @if (auth.currentProject(); as p) { <span class="project-badge">{{ p.name }}</span> }
         </h1>
-        <p class="page-subtitle">Bulk import issues with parent-before-child resolution, stable external keys, validation previews and downloadable error reports.</p>
+        <p class="page-subtitle">
+          @if (isAgileProject()) {
+            Import and export project work items, including Agile hierarchy and sprint data.
+          } @else {
+            Import and export MantisBT bugs, categories, and project members.
+          }
+        </p>
       </div>
     </div>
 
@@ -52,7 +63,13 @@ import { importActionLabel, summarizeImportReport } from './project-features.log
         <div class="grid2">
           <div class="panel">
             <div class="panel-header"><h2>Templates</h2></div>
-            <p class="muted">Both templates contain the 12 sheets the importer reads: Instructions, Project, Epics, Stories, Tasks, Bugs, Subtasks, Sprints, Releases, Users_Assignments, CustomFields and IssueLinks.</p>
+            <p class="muted">
+              @if (isAgileProject()) {
+                Agile workbooks include Bugs, Epics, Stories, Tasks, Subtasks, Sprints, Releases, custom fields and issue links.
+              } @else {
+                Basic workbooks contain MantisBT bug fields, Releases, custom fields and issue links. Category and member lists have separate import tools.
+              }
+            </p>
             <div class="button-row">
               <button class="primary" (click)="downloadTemplate(false)" [disabled]="busy">
                 <app-icon name="download" size="14" /> Blank template
@@ -61,7 +78,13 @@ import { importActionLabel, summarizeImportReport } from './project-features.log
                 <app-icon name="download" size="14" /> Sample template
               </button>
             </div>
-            <p class="muted small">The sample workbook contains an epic, story, task, bug, subtask, sprint, release, custom field and link so you can try a preview immediately.</p>
+            <p class="muted small">
+              @if (isAgileProject()) {
+                The sample workbook contains Agile work items, a sprint, release, custom field and link.
+              } @else {
+                The sample workbook contains one MantisBT bug and a release.
+              }
+            </p>
           </div>
 
           <div class="panel">
@@ -69,12 +92,9 @@ import { importActionLabel, summarizeImportReport } from './project-features.log
             <div class="form-grid">
               <label>Scope
                 <select [(ngModel)]="exportScope" (ngModelChange)="onScopeChange()">
-                  <option value="ALL">Whole project</option>
-                  <option value="BUGS">Bugs only</option>
-                  <option value="SELECTIVE">Selected issues</option>
-                  <option value="SPRINT">Sprint</option>
-                  <option value="EPIC">Epic hierarchy</option>
-                  <option value="FILTER">Saved filter</option>
+                  @for (scope of scopeOptions(); track scope.value) {
+                    <option [value]="scope.value">{{ scope.label }}</option>
+                  }
                 </select>
               </label>
               @if (exportScope === 'FILTER') {
@@ -139,6 +159,14 @@ import { importActionLabel, summarizeImportReport } from './project-features.log
       }
 
       @if (tab === 'import') {
+        <div class="tabs import-tabs">
+          @for (section of importSections(); track section) {
+            <button [class.active]="importSection === section" (click)="selectImportSection(section)">
+              {{ importSectionLabel(section) }}
+            </button>
+          }
+        </div>
+        @if (importSection === 'issues') {
         <div class="panel">
           <div class="panel-header"><h2>Upload workbook</h2></div>
           <div class="form-grid">
@@ -247,6 +275,14 @@ import { importActionLabel, summarizeImportReport } from './project-features.log
             </div>
           }
         </div>
+        }
+        @if (importSection === 'categories' && !isAgileProject()) {
+          <app-bulk-categories [projectId]="projectId!" (done)="onBulkImportDone('categories')" />
+        }
+        @if (importSection === 'members') {
+          <app-bulk-members [projectId]="projectId!" [myAccess]="auth.currentProject()?.myAccess ?? 0"
+            (done)="onBulkImportDone('members')" />
+        }
       }
 
       @if (tab === 'jobs') {
@@ -292,6 +328,7 @@ import { importActionLabel, summarizeImportReport } from './project-features.log
     .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
     .tabs button { padding: 8px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-main); cursor: pointer; }
     .tabs button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .import-tabs { margin: 0 0 8px; }
     .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
     .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-bottom: 12px; }
     .form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-muted); }
@@ -329,7 +366,9 @@ export class ImportExportComponent {
   readonly auth = inject(AuthService);
 
   projectId: number | null = null;
+  methodology: number | null = null;
   tab: 'export' | 'import' | 'jobs' = 'export';
+  importSection: ImportSection = 'issues';
   error = '';
   message = '';
   busy = false;
@@ -357,12 +396,25 @@ export class ImportExportComponent {
 
   constructor() {
     effect(() => {
-      const pid = this.auth.projectId();
-      if (pid !== this.projectId) {
+      const project = this.auth.currentProject();
+      const pid = project?.id ?? null;
+      const methodology = project?.methodology ?? null;
+      if (pid !== this.projectId || methodology !== this.methodology) {
         this.projectId = pid;
+        this.methodology = methodology;
         this.tab = 'export';
+        this.importSection = 'issues';
         this.result = null;
+        if (!exportScopesForMethodology(methodology).includes(this.exportScope as ExportScope))
+          this.exportScope = 'ALL';
         if (pid) this.loadProject(pid);
+        else {
+          this.filters = [];
+          this.sprints = [];
+          this.projectIssues = [];
+          this.epics = [];
+          this.jobs = [];
+        }
       }
     });
   }
@@ -370,7 +422,8 @@ export class ImportExportComponent {
   private loadProject(pid: number): void {
     this.error = '';
     this.api.savedFilters(pid).subscribe({ next: f => this.filters = f.filter(x => x.projectId === pid), error: () => {} });
-    this.api.sprints(pid).subscribe({ next: s => this.sprints = s, error: () => {} });
+    this.sprints = [];
+    if (this.isAgileProject()) this.api.sprints(pid).subscribe({ next: s => this.sprints = s, error: () => {} });
     this.api.issues({ projectId: pid, page: 0, size: 200 }).subscribe({
       next: page => {
         this.projectIssues = page.items;
@@ -386,6 +439,44 @@ export class ImportExportComponent {
 
   canViewImportHistory(): boolean {
     return this.auth.isAdmin() || canViewProjectImportHistory(this.auth.currentProject()?.myAccess);
+  }
+
+  isAgileProject(): boolean {
+    return this.methodology !== METHODOLOGY.BASIC;
+  }
+
+  importSections(): ImportSection[] {
+    return importSectionsForMethodology(this.methodology);
+  }
+
+  importSectionLabel(section: ImportSection): string {
+    switch (section) {
+      case 'issues': return this.isAgileProject() ? 'Work items' : 'Bugs';
+      case 'categories': return 'Categories';
+      case 'members': return 'Project members';
+    }
+  }
+
+  selectImportSection(section: ImportSection): void {
+    this.importSection = section;
+  }
+
+  scopeOptions(): { value: ExportScope; label: string }[] {
+    const labels: Record<ExportScope, string> = {
+      ALL: 'Whole project',
+      BUGS: 'Bugs only',
+      SELECTIVE: 'Selected issues',
+      SPRINT: 'Sprint',
+      EPIC: 'Epic hierarchy',
+      FILTER: 'Saved filter'
+    };
+    return exportScopesForMethodology(this.methodology).map(value => ({ value, label: labels[value] }));
+  }
+
+  onBulkImportDone(kind: 'categories' | 'members'): void {
+    this.message = kind === 'categories'
+      ? 'Category import completed.'
+      : 'Project member import completed.';
   }
 
   downloadTemplate(sample: boolean): void {

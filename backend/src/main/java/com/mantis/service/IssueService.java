@@ -307,9 +307,10 @@ public class IssueService {
         // agile hierarchy: legacy callers omit issueType and keep getting a plain Bug
         int issueType = f.issueType() == null ? Lookups.TYPE_BUG
                 : valid(Lookups.ISSUE_TYPE, f.issueType(), "issueType");
-        i.setIssueType(issueType);
         Long parentId = f.parentIssueId() == null || f.parentIssueId() <= 0 ? null : f.parentIssueId();
         Long epicId = f.epicId() == null || f.epicId() <= 0 ? null : f.epicId();
+        validateProjectIssueType(p, issueType, parentId, epicId);
+        i.setIssueType(issueType);
         HierarchyResolution hierarchy = validateHierarchy(me, null, p, issueType, parentId, epicId);
         i.setParentIssue(hierarchy.parent());
         i.setEpicId(hierarchy.epicId());
@@ -369,6 +370,7 @@ public class IssueService {
                 : (f.parentIssueId() <= 0 ? null : f.parentIssueId());
         Long finalEpicId = f.epicId() == null ? i.getEpicId()
                 : (f.epicId() <= 0 ? null : f.epicId());
+        validateProjectIssueType(p, finalType, finalParentId, finalEpicId);
         HierarchyResolution hierarchy = validateHierarchy(me, i, p, finalType, finalParentId, finalEpicId);
         if (finalType != i.getIssueType()) {
             validateChildrenForType(i, finalType);
@@ -730,6 +732,12 @@ public class IssueService {
 
     // ------------------------------------------------------------------ agile hierarchy helpers
     private record HierarchyResolution(Issue parent, Long epicId) {}
+
+    private static void validateProjectIssueType(Project project, int issueType, Long parentId, Long epicId) {
+        if (project.getMethodology() == Lookups.METHOD_BASIC
+                && (issueType != Lookups.TYPE_BUG || parentId != null || epicId != null))
+            throw bad("Basic projects only support Bug issues without Agile hierarchy");
+    }
 
     /** Validates the final (type, parent, epic) state and resolves the effective epic. */
     private HierarchyResolution validateHierarchy(User me, Issue self, Project project, int type,

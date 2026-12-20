@@ -16,7 +16,7 @@ import { IconComponent } from '../shared/icon.component';
     <div class="page-header">
       <div>
         <h1 class="page-title">Manage Users</h1>
-        <p class="page-subtitle">Add team members, modify global permissions, and manage user accounts.</p>
+        <p class="page-subtitle">Manage accounts separately from each user's project-specific role assignments.</p>
       </div>
     </div>
 
@@ -57,6 +57,7 @@ import { IconComponent } from '../shared/icon.component';
               <option [ngValue]="o.value">{{ o.label }}</option>
             }
           </select>
+          <span class="muted small">Global administrator access applies across projects. Other users need explicit project assignments below.</span>
         </div>
         <div class="form-group check-group">
           <label>&nbsp;</label>
@@ -76,6 +77,41 @@ import { IconComponent } from '../shared/icon.component';
             }
           </div>
         </div>
+
+      </div>
+
+      <div class="project-assignments">
+        <div>
+          <h3>Project access</h3>
+          <p class="muted small">Assign one or more projects with a separate role for each. Only these projects, and configured inherited child projects, are visible to non-administrators.</p>
+        </div>
+        @for (assignment of f.projectAssignments; track $index) {
+          <div class="project-assignment-row">
+            <label>
+              Project
+              <select [(ngModel)]="assignment.projectId">
+                <option [ngValue]="null">Select project</option>
+                @for (o of availableProjects(assignment); track o.project.id) {
+                  <option [ngValue]="o.project.id">{{ o.label }}</option>
+                }
+              </select>
+            </label>
+            <label>
+              Project role
+              <select [(ngModel)]="assignment.accessLevel">
+                @for (o of projectRoles(); track o.value) {
+                  <option [ngValue]="o.value">{{ o.label }}</option>
+                }
+              </select>
+            </label>
+            <button type="button" class="small danger" (click)="removeProjectAssignment($index)">Remove</button>
+          </div>
+        } @empty {
+          <p class="muted small">No project access assigned. This account will not see project data until assigned.</p>
+        }
+        <button type="button" class="small" (click)="addProjectAssignment()" [disabled]="!availableProjects().length">
+          Add project access
+        </button>
       </div>
     </div>
 
@@ -156,15 +192,47 @@ import { IconComponent } from '../shared/icon.component';
     }
 
     .form-row-grid {
-      display: flex;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 12px;
-      flex-wrap: wrap;
-      align-items: flex-end;
+      align-items: end;
     }
 
     .form-group {
+      min-width: 0;
+    }
+
+    .small { font-size: 12px; }
+
+    .project-assignments {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      width: 100%;
+      box-sizing: border-box;
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .project-assignments h3 { margin: 0 0 4px; font-size: 15px; }
+    .project-assignments p { margin: 0; }
+
+    .project-assignment-row {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+      flex-wrap: wrap;
+    }
+
+    .project-assignment-row label {
+      display: flex;
       flex: 1;
-      min-width: 140px;
+      min-width: 180px;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+      color: var(--text-muted);
     }
 
     .check-group {
@@ -182,8 +250,7 @@ import { IconComponent } from '../shared/icon.component';
     }
 
     .btn-group-inline {
-      min-width: 160px;
-      flex: 0 0 auto;
+      grid-column: 1 / -1;
     }
 
     .btn-wrap {
@@ -227,6 +294,21 @@ import { IconComponent } from '../shared/icon.component';
       font-weight: 500;
       color: var(--text-muted);
     }
+    @media (max-width: 1000px) {
+      .form-row-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 600px) {
+      .form-row-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .project-assignment-row label {
+        min-width: 0;
+      }
+    }
   `]
 })
 export class UsersComponent {
@@ -237,11 +319,32 @@ export class UsersComponent {
   f: any = this.blank();
 
   constructor() { this.load(); }
-  blank() { return { id: null, username: '', realname: '', email: '', password: '', accessLevel: 25, enabled: true }; }
+  blank() { return { id: null, username: '', realname: '', email: '', password: '', accessLevel: 25, enabled: true, projectAssignments: [] as { projectId: number | null; accessLevel: number }[] }; }
   levels() { return this.auth.options('access').filter(o => o.value >= 10); }
+  projectRoles() { return this.auth.options('access').filter(o => o.value >= 10 && o.value < 90); }
+  availableProjects(assignment?: { projectId: number | null }) {
+    const used = new Set((this.f.projectAssignments as { projectId: number | null }[])
+      .filter(item => item !== assignment && item.projectId !== null)
+      .map(item => item.projectId));
+    return this.auth.projectOptions().filter(o => !used.has(o.project.id));
+  }
+  addProjectAssignment() {
+    const project = this.availableProjects()[0]?.project;
+    if (project) this.f.projectAssignments.push({ projectId: project.id, accessLevel: 25 });
+  }
+  removeProjectAssignment(index: number) { this.f.projectAssignments.splice(index, 1); }
   load() { this.api.users().subscribe(u => this.users = u); }
   reset() { this.f = this.blank(); }
-  edit(u: UserView) { this.f = { ...u, password: '' }; }
+  edit(u: UserView) {
+    this.f = { ...u, password: '', projectAssignments: [] };
+    this.api.userProjectAccess(u.id).subscribe({
+      next: assignments => {
+        if (this.f.id === u.id)
+          this.f.projectAssignments = assignments.map(a => ({ projectId: a.projectId, accessLevel: a.accessLevel }));
+      },
+      error: e => this.error = errMsg(e)
+    });
+  }
   save() {
     const call = this.f.id ? this.api.updateUser(this.f.id, this.f) : this.api.createUser(this.f);
     call.subscribe({ next: () => { this.error = ''; this.reset(); this.load(); }, error: e => this.error = errMsg(e) });

@@ -1,6 +1,7 @@
 package com.mantis.dto;
 
 import jakarta.validation.constraints.*;
+import jakarta.validation.Valid;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -16,7 +17,10 @@ public final class Dtos {
                            boolean emailEnabled) {}
     public record Preferences(Boolean emailEnabled) {}
     public record UserForm(@NotBlank @Size(max = 191) String username, String realname, @Email String email,
-                           String password, Integer accessLevel, Boolean enabled) {}
+                           String password, Integer accessLevel, Boolean enabled,
+                           @Size(max = 200) List<@Valid ProjectAssignmentForm> projectAssignments) {}
+    public record ProjectAssignmentForm(@NotNull Long projectId, @NotNull Integer accessLevel) {}
+    public record ProjectAssignmentView(Long projectId, String projectName, int accessLevel) {}
     public record LoginRequest(@NotBlank String username, @NotBlank String password) {}
     public record LoginResponse(String token, UserView user) {}
     public record ChangePassword(@NotBlank String currentPassword, @NotBlank @Size(min = 6) String newPassword) {}
