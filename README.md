@@ -4,21 +4,40 @@ Port of the core of the PHP bug tracker MantisBT to:
 
 | Layer | Technology |
 |-------|-----------|
-| Backend | Java 17, Spring Boot 3.3, Spring Data JPA (Hibernate), Spring Security + JWT |
+| Backend | Java 17, Spring Boot 3.3, Spring Data JPA (Hibernate), Spring Security + JWT, Flyway, Actuator, springdoc OpenAPI |
 | Frontend | Angular 18 (standalone components, lazy routes) |
-| Database | PostgreSQL 16 – **tables are created automatically** (`spring.jpa.hibernate.ddl-auto=update`) |
+| Database | PostgreSQL 16 – Flyway migrations `V1`–`V3` manage the schema; production validates with `ddl-auto=validate` |
+
+For production configuration, deployment, migrations, observability, backup/restore and release procedures see [`docs/PRODUCTION_RUNBOOK.md`](docs/PRODUCTION_RUNBOOK.md). For current architecture, feature inventory, and test evidence see [`BUGTRACKER_AI_SKILL.md`](BUGTRACKER_AI_SKILL.md) and [`docs/ai/`](docs/ai/).
 
 ## Run
 
 ```bash
-docker compose up -d                 # PostgreSQL on :5432 (db/user/password = mantis)
-cd backend  && mvn spring-boot:run   # API on :8080, creates all tables on first start
-cd frontend && npm install && npm start   # UI on http://localhost:4200 (proxies /api to :8080)
+# Development database (PostgreSQL 16; POSTGRES_PASSWORD is required by compose,
+# POSTGRES_DB/POSTGRES_USER default to mantis). Use a local .env or exported env vars;
+# never deploy with the development defaults.
+docker compose up -d postgres
+
+# Backend on :8080 (development profile: Flyway V1–V3 + Hibernate auto-update).
+# Either match the compose DB/user/password via DB_URL/DB_USER/DB_PASSWORD,
+# or rely on the local-dev defaults (localhost:5432/mantis, postgres/root).
+cd backend && mvn spring-boot:run
+
+# Frontend on http://localhost:4200 (proxies /api to :8080)
+cd frontend && npm install && npm start
 ```
-Login: `administrator` / `root` (same default as MantisBT – change it!). A "Sample Project" is seeded.
-Administrators see every project; every other user only sees the projects they are added to
-(*Manage Projects → Members*).
-Config via env vars: `DB_URL DB_USER DB_PASSWORD JWT_SECRET CORS_ORIGINS` (plus the `API_*` variables for the REST/SOAP layer).
+
+Login: `administrator` / `root` in the development profile (`application.yml`); the admin is created **only** when the user table is empty and a restart never resets its password. Change the development defaults before any shared use. A "Sample Project" is seeded only when `SEED_SAMPLE_DATA=true` (development default). Administrators see every project; every other user only sees the projects they are added to (*Manage Projects → Members*).
+
+Configuration is via environment variables (see `.env.example` and [`docs/PRODUCTION_RUNBOOK.md`](docs/PRODUCTION_RUNBOOK.md)): database `DB_URL DB_USER DB_PASSWORD`, `JWT_SECRET`, `CORS_ORIGINS`, `APP_BASE_URL`, `ADMIN_PASSWORD`, plus the `API_*` variables for the REST/SOAP layer.
+
+### Production profile and full Docker stack
+
+The `prod` Spring profile (`backend/src/main/resources/application-prod.yml`) has **no secret defaults**: it requires `DB_URL/DB_USER/DB_PASSWORD`, `JWT_SECRET`, `ADMIN_PASSWORD`, `CORS_ORIGINS`, `APP_BASE_URL`; rejects weak/default/placeholder secrets and wildcard CORS at startup; disables sample data; and verifies the schema with `ddl-auto=validate` instead of auto-updating it.
+
+`docker-compose.yml` defines the full stack: PostgreSQL 16, backend built from `backend/Dockerfile` (non-root JRE, Actuator healthcheck), and the Angular frontend served by nginx (`frontend/Dockerfile`). Copy `.env.example` to `.env`, replace every secret, then run `docker compose up -d --build`; the backend API is on `:8080` and the frontend on `:8081`. Docker runtime was **not executed locally** during Phase 12 (no Docker engine on the verification machine); CI contains image-build and compose-smoke jobs.
+
+Observability/API contract endpoints: `/actuator/health` (public liveness/readiness probes), `/actuator/info`, `/actuator/metrics` (authenticated), `/v3/api-docs` and `/swagger-ui/**` (OpenAPI + Swagger UI). Every response carries `X-Correlation-Id` and logs include the correlation id.
 
 ## What was migrated (PHP → Java)
 
@@ -39,8 +58,9 @@ Config via env vars: `DB_URL DB_USER DB_PASSWORD JWT_SECRET CORS_ORIGINS` (plus 
 
 Deliberate differences: `bug_table` + `bug_text_table` and `bugnote` + `bugnote_text` are merged into one entity each; "no handler" is `NULL` instead of `0`; real foreign keys are created.
 
-## NOT migrated yet (phase 2)
-Saved filters, time tracking/billing, sponsorship, plugin system, LDAP, CSV/Excel export, RSS, wiki, localisation (40 languages), project hierarchy/inheritance, move/clone issue, bulk actions.
+## MantisBT parity scope
+
+Phases 1–11 added many features beyond the initial core (project hierarchy/inheritance, bulk project setup, Mantis-compatible REST/SOAP subset + API tokens, saved filters/advanced query, custom fields and per-issue-type rules, Agile hierarchy/Scrum/Kanban/reports, editions/entitlements, project configuration, bug aging, audit columns, custom dashboards, XLSX import/export, overview/release notes/summary reports). Full MantisBT 2.28.4 parity is **not** implemented: saved-filter parity gaps, sponsorship, plugin system, LDAP, RSS, wiki, full localisation and full MantisConnect REST/SOAP coverage remain absent or partial. See [`docs/ai/FEATURES.md`](docs/ai/FEATURES.md) and [`docs/ai/STATUS.md`](docs/ai/STATUS.md) for the evidence-based inventory.
 
 ## Phase 2 (done)
 
@@ -154,16 +174,45 @@ notifications are enforced exactly as in the UI.
   shown once. `Authorization: Bearer <jwt-or-token>`.
 * Config: `API_REST_ENABLED`, `API_SOAP_ENABLED`, `API_TOKEN_ENABLED`, `API_LOGGING_ENABLED`,
   `API_RATE_LIMIT_ENABLED`, `API_RATE_LIMIT_RPM`, `API_ATTACHMENT_MAX_BYTES`.
-* Tests: `cd backend && mvn test` (27 integration tests, H2 in PostgreSQL mode).
+* Tests: `cd backend && mvn -B -ntp test` (full backend suite: 24 classes, 165 tests, H2 in PostgreSQL mode; real PostgreSQL fresh/upgrade tests via `mvn -B -ntp -Ppostgres-it verify`). The API compatibility tests are `ApiCompatibilityIntegrationTest` (23), `ApiDisabledIntegrationTest` (3), `ApiRateLimitIntegrationTest` (1). See [`docs/ai/TESTING.md`](docs/ai/TESTING.md).
 
 Full endpoint list, compatibility matrix, examples, Postman collection and limitations:
 [`docs/API_COMPATIBILITY.md`](docs/API_COMPATIBILITY.md).
 
+## Schema and migrations
+
+Flyway migrations live in `backend/src/main/resources/db/migration/`: `V1__phase10_agile_reports.sql`, `V2__phase11_dashboards_import_export.sql`, and the Phase 12 complete additive baseline `V3__phase12_complete_schema_baseline.sql` (32 application tables/columns/indexes/guarded foreign keys created with `IF NOT EXISTS`/guarded checks; no `DROP` or destructive statements). V1/V2 checksums are unchanged.
+
+* **Development:** Flyway applies pending migrations, then Hibernate `JPA_DDL_AUTO=update` (default) keeps the convenience workflow.
+* **Production:** Flyway applies/validates migrations and Hibernate runs with `ddl-auto=validate`; any schema mismatch fails startup.
+* Existing, imported, Phase 10 or Phase 11 databases keep their Flyway history and data; V3 adds missing columns/tables/indexes additively. Do not edit already-applied migrations. See [`docs/ai/DATABASE.md`](docs/ai/DATABASE.md) and [`docs/PRODUCTION_RUNBOOK.md`](docs/PRODUCTION_RUNBOOK.md) for upgrade and backup/restore procedures.
+
+## Tests
+
+```bash
+# Backend unit/Spring-context suite on H2 (PostgreSQL mode)
+cd backend && mvn -B -ntp test
+
+# Real PostgreSQL Flyway fresh + upgrade integration tests (explicit profile)
+# Set PG_IT_URL / PG_IT_UPGRADE_URL / PG_IT_USER / PG_IT_PASSWORD to two disposable DBs first.
+cd backend && mvn -B -ntp -Ppostgres-it verify
+
+# Frontend logic tests and production build
+cd frontend && npm test && npm run build
+
+# Playwright browser tests (Chromium; needs running backend + seeded Postgres; see playwright.config.ts)
+cd frontend && npx playwright test --project=chromium
+```
+
+Phase 12 evidence (2026-12-24, local PostgreSQL 18.4 while CI/compose target PostgreSQL 16): backend 24 classes / **165 tests** pass; **6** real-PostgreSQL integration/upgrade tests pass; frontend **78** logic tests pass and production build succeeds; Playwright Chromium **40 passed, 5 intentionally skipped**; backup/restore verified with attachment bytes. Not verified locally: Docker runtime/compose, GitHub Actions execution, importer tests (missing Python deps locally), final Firefox/WebKit Playwright run. Full details, commands and caveats are in [`docs/ai/TESTING.md`](docs/ai/TESTING.md).
+
+Importer tests (`tools/tests`) run against embedded PostgreSQL and a MySQL server in CI/with local dependencies; see `tools/IMPORT.md`. The importer copies a live MantisBT 2.x database and reconciles source and target; historical scale claims in `tools/IMPORT.md` were not rerun in Phase 12.
+
 ## Important notes
-* Existing databases: new columns/tables are added by `ddl-auto=update`; new columns carry DDL defaults so existing rows stay valid.
-* The **frontend was built successfully** (`ng build`). The **backend could not be compiled in the sandbox** (no access to Maven Central); I checked the Java syntax of all files, but expect to fix a few small compile/runtime issues on your first `mvn spring-boot:run`.
-* `ddl-auto=update` is convenient for development; for production switch to Flyway/Liquibase.
-* To import existing MantisBT data, write an SQL script mapping `handler_id = 0 → NULL` and joining `bug_text`/`bugnote_text` into the merged tables.
+* **Backend and frontend build cleanly**; automated suites listed above pass as recorded in [`docs/ai/TESTING.md`](docs/ai/TESTING.md).
+* Existing databases: use the production profile so Flyway runs pending additive migrations and Hibernate validates; new columns carry DDL defaults so existing rows stay valid. Always back up and rehearse on a copy first (`scripts/backup-postgres.sh`, `scripts/restore-postgres.sh`).
+* Production rejects default/placeholder JWT, admin and DB secrets and wildcard CORS at startup; the admin password is only used to seed an empty user table and is never reset on restart.
+* To import existing MantisBT data, use `tools/import_mantis.py`; see `tools/IMPORT.md`.
 
 
 ## Login protection and security headers
@@ -183,8 +232,7 @@ Full endpoint list, compatibility matrix, examples, Postman collection and limit
 
 `tools/import_mantis.py` copies a live MantisBT 2.x database (MySQL / MariaDB / PostgreSQL) into this application and then
 reconciles source and target (counts, per-project / per-status figures and a content digest of every issue and note).
-It is covered by end-to-end tests against real PostgreSQL and MySQL servers and was run against 50 000 issues / 300 000 notes /
-500 000 history rows. See `tools/IMPORT.md`.
+It has end-to-end tests under `tools/tests` against PostgreSQL and MySQL (run in CI for PostgreSQL); they were **not rerun locally during Phase 12** because the Python test dependencies were not installed. Historical scale results (50,000 issues / 300,000 notes / 500,000 history rows) are recorded in `tools/IMPORT.md` and were not re-measured in Phase 12. See `tools/IMPORT.md`.
 
 
 ## My View, Roadmap and Changelog

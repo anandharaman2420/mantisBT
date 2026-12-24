@@ -46,6 +46,10 @@ public class SecurityConfig {
             .authorizeHttpRequests(a -> a
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/api/auth/login", "/error").permitAll()
+                // Liveness/readiness probes and the API contract contain no secrets; metrics and
+                // every other actuator endpoint stay behind authentication.
+                .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**").permitAll()
                 // MantisConnect authenticates with username/password in every SOAP request body.
                 .requestMatchers("/api/soap/**").permitAll()
                 .anyRequest().authenticated())
@@ -62,7 +66,7 @@ public class SecurityConfig {
         c.setAllowedOrigins(Arrays.asList(origins.split(",")));
         c.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"));
         c.setAllowedHeaders(List.of("*"));
-        c.setExposedHeaders(List.of("Content-Disposition", "X-Total-Count"));
+        c.setExposedHeaders(List.of("Content-Disposition", "X-Total-Count", "X-Correlation-Id"));
         UrlBasedCorsConfigurationSource s = new UrlBasedCorsConfigurationSource();
         s.registerCorsConfiguration("/**", c);
         return s;

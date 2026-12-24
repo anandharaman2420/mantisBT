@@ -1,6 +1,10 @@
 node_modules/
 dist/
 .angular/
-.git/
-.idea/
+playwright-report/
+test-results/
 *.log
+.git/
+.gitignore
+package-lock.json.backup
+package.json.backup

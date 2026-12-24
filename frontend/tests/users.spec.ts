@@ -54,7 +54,7 @@ test.describe('User management (administrator)', () => {
     await expect(adminRow.getByRole('cell').nth(1)).toHaveText(currentAdmin.realname || '–');
     await expect(adminRow.getByRole('cell').nth(2)).toHaveText(currentAdmin.email || '–');
     await expect(adminRow.getByRole('cell').nth(3)).toHaveText(accessLabel(currentAdmin.accessLevel));
-    await expect(adminRow.getByRole('cell').nth(4)).toHaveText('Active');
+    await expect(adminRow.getByRole('cell').nth(5)).toHaveText('Active');
 
     // A stable, pre-existing account (test-created accounts use the pw- prefix).
     const other = users.find(user => user.id !== currentAdmin.id && !user.username.startsWith('pw-'))!;
@@ -63,11 +63,11 @@ test.describe('User management (administrator)', () => {
     await expect(otherRow.getByRole('cell').nth(1)).toHaveText(other.realname || '–');
     await expect(otherRow.getByRole('cell').nth(2)).toHaveText(other.email || '–');
     await expect(otherRow.getByRole('cell').nth(3)).toHaveText(accessLabel(other.accessLevel));
-    await expect(otherRow.getByRole('cell').nth(4)).toHaveText(other.enabled ? 'Active' : 'Disabled');
+    await expect(otherRow.getByRole('cell').nth(5)).toHaveText(other.enabled ? 'Active' : 'Disabled');
     if (other.lastVisit) {
-      await expect(otherRow.getByRole('cell').nth(5)).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+      await expect(otherRow.getByRole('cell').nth(6)).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
     } else {
-      await expect(otherRow.getByRole('cell').nth(5)).toHaveText('Never');
+      await expect(otherRow.getByRole('cell').nth(6)).toHaveText('Never');
     }
   });
 
@@ -90,8 +90,8 @@ test.describe('User management (administrator)', () => {
     await expect(row.getByRole('cell').nth(1)).toHaveText(user.realname);
     await expect(row.getByRole('cell').nth(2)).toHaveText(user.email);
     await expect(row.getByRole('cell').nth(3)).toHaveText('developer');
-    await expect(row.getByRole('cell').nth(4)).toHaveText('Active');
-    await expect(row.getByRole('cell').nth(5)).toHaveText('Never');
+    await expect(row.getByRole('cell').nth(5)).toHaveText('Active');
+    await expect(row.getByRole('cell').nth(6)).toHaveText('Never');
 
     const users = await listUsers(request, adminSession!.token);
     expect(users.find(candidate => candidate.id === created.id)).toMatchObject({
@@ -330,7 +330,7 @@ test.describe('User management (administrator)', () => {
 
     await openUsersPage(page, adminSession!.token, adminSession!.user.username);
     let row = userRow(page, user.username);
-    await expect(row.getByRole('cell').nth(4)).toHaveText('Active');
+    await expect(row.getByRole('cell').nth(5)).toHaveText('Active');
 
     await row.getByRole('button', { name: 'Edit', exact: true }).click();
     await usersForm(page).enabled.uncheck();
@@ -341,7 +341,7 @@ test.describe('User management (administrator)', () => {
     expect((await responsePromise).status()).toBe(200);
 
     row = userRow(page, user.username);
-    await expect(row.getByRole('cell').nth(4)).toHaveText('Disabled');
+    await expect(row.getByRole('cell').nth(5)).toHaveText('Disabled');
 
     const persisted = (await listUsers(request, adminSession!.token)).find(candidate => candidate.id === created.id);
     expect(persisted).toMatchObject({ enabled: false });
@@ -363,7 +363,7 @@ test.describe('User management (administrator)', () => {
 
     await openUsersPage(page, adminSession!.token, adminSession!.user.username);
     let row = userRow(page, user.username);
-    await expect(row.getByRole('cell').nth(4)).toHaveText('Disabled');
+    await expect(row.getByRole('cell').nth(5)).toHaveText('Disabled');
 
     await row.getByRole('button', { name: 'Edit', exact: true }).click();
     await usersForm(page).enabled.check();
@@ -374,7 +374,7 @@ test.describe('User management (administrator)', () => {
     expect((await responsePromise).status()).toBe(200);
 
     row = userRow(page, user.username);
-    await expect(row.getByRole('cell').nth(4)).toHaveText('Active');
+    await expect(row.getByRole('cell').nth(5)).toHaveText('Active');
 
     const persisted = (await listUsers(request, adminSession!.token)).find(candidate => candidate.id === created.id);
     expect(persisted).toMatchObject({ enabled: true });

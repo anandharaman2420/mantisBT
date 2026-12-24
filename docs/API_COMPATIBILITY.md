@@ -400,7 +400,7 @@ The WSDL lists only the implemented operations. Clients that call anything else 
 * API tokens are bearer credentials: anyone who obtains one has the owner's permissions until it is revoked.
 * SOAP credentials are sent in the body on every call; always use HTTPS in production.
 * There is no per-token scope/expiry field yet (only enable/disable and revoke).
-* `ddl-auto=update` creates the token table automatically; use Flyway/Liquibase in production.
+* Schema management is additive via Flyway (`V1`–`V3`); the `prod` profile forces `ddl-auto=validate` so schema drift fails startup. Development keeps `ddl-auto=update` convenience. See [`PRODUCTION_RUNBOOK.md`](PRODUCTION_RUNBOOK.md).
 
 ---
 
@@ -410,10 +410,15 @@ The WSDL lists only the implemented operations. Clients that call anything else 
 
 ```bash
 cd backend
-mvn test
+mvn -B -ntp test                           # full unit/Spring-context suite on H2
+mvn -B -ntp -Ppostgres-it verify           # + real PostgreSQL fresh/upgrade ITs (PG_IT_* env required)
 ```
 
-The suite uses a real Spring context and an in-memory H2 database in PostgreSQL compatibility mode. It covers:
+The unit suite uses a real Spring context and an in-memory H2 database in PostgreSQL compatibility mode
+(Flyway disabled). The API-compatibility tests are `ApiCompatibilityIntegrationTest` (23 tests),
+`ApiDisabledIntegrationTest` (3) and `ApiRateLimitIntegrationTest` (1) — **27 API tests**. The full backend
+suite is **24 test classes / 165 tests**, all passing on H2, and the explicit `postgres-it` profile adds **6 real
+PostgreSQL integration/upgrade tests** (verified locally on PostgreSQL 18.4). The API tests cover:
 
 * authentication (JWT, API tokens, revoked tokens, disabled token auth)
 * project and private-issue permissions with real users (reporter, developer, manager, administrator)
@@ -425,7 +430,8 @@ The suite uses a real Spring context and an in-memory H2 database in PostgreSQL 
 * SOAP version, login, issue get/add/update/delete, notes, faults, XXE rejection and WSDL
 * REST/SOAP/token disabled configuration
 
-Result: **27 tests, 0 failures**.
+Result: **165/165 unit tests + 6/6 PostgreSQL ITs, 0 failures** (Phase 12, 2026-12-24). Full evidence and caveats
+(PG 18.4 local vs PG 16 CI; H2 vs real PostgreSQL) are in [`ai/TESTING.md`](ai/TESTING.md).
 
 ### 7.2 Manual REST checks
 
@@ -459,18 +465,27 @@ in `{{token}}`. The **Auth → Create API token** request stores the raw token i
 ```bash
 cd frontend
 npm ci
+npm test          # 78 Node logic tests
 npm run build
+npx playwright test --project=chromium   # requires running backend + seeded PostgreSQL
 ```
 
 The compatibility layer is additive; the Angular UI uses the existing `/api/**` endpoints and is unchanged.
+Phase 12 Playwright Chromium run: 40 passed, 5 intentionally skipped; see [`ai/TESTING.md`](ai/TESTING.md).
 
 ---
 
-## 8. Environment limitations in this workspace
+## 8. Environment limitations / verification notes
 
-* **Docker is not installed** here, so the tests use H2 in PostgreSQL mode instead of a live PostgreSQL 16.
-  The production configuration (`DB_URL`) is unchanged. To verify against PostgreSQL, start the database
-  (`docker compose up -d`), run `mvn spring-boot:run`, and use the curl/Postman examples above.
+* Docker was **not installed** on the Phase 12 verification machine, so the full compose stack and local Docker
+  builds were not run. Local unit/Spring-context tests use H2 in PostgreSQL mode; real PostgreSQL behavior is
+  covered by the `postgres-it` profile (verified locally on PostgreSQL 18.4, CI configured for PostgreSQL 16).
+  To verify against PostgreSQL locally, start the database (`docker compose up -d postgres`), run
+  `mvn -B -ntp -Ppostgres-it verify` with `PG_IT_*` env pointing at disposable databases (see
+  [`ai/TESTING.md`](ai/TESTING.md)), run `mvn spring-boot:run`, and use the curl/Postman examples above.
+* The API is available at `/v3/api-docs` (OpenAPI 3.0.1, 148 paths verified locally) and Swagger UI under
+  `/swagger-ui/**`; every response includes `X-Correlation-Id` (also forwarded by nginx). `/actuator/health`
+  is public; `/actuator/metrics` requires authentication.
 * SOAP 1.2 is not implemented; clients must use SOAP 1.1 (`text/xml`).
 * The REST layer follows Mantis-style paths and field names; it is not a byte-for-byte clone of a specific
   third-party Mantis REST plugin. Fields that the application does not store are omitted rather than invented.
@@ -487,4 +502,5 @@ The compatibility layer is additive; the Angular UI uses the existing `/api/**` 
 2. Move rate limiting to a shared store for multi-instance deployments.
 3. Add SOAP attachments (`mc_issue_attachment_add/get`) and custom-field support if legacy clients need them.
 4. Add REST write support for custom fields and saved filters.
-5. Replace `ddl-auto=update` with Flyway migrations for production.
+5. Run CI/release workflows and the Docker Compose smoke on real infrastructure (not executed locally in Phase 12),
+   and extend Playwright coverage beyond auth/responsive/users/smoke (issues, Agile, dashboards, import/export).

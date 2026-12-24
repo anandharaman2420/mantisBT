@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, phase-2]
+    branches: [main, phase-2, 'phase-*', 'feature/**']
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -11,8 +12,22 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend build & tests
+    name: Backend unit + real PostgreSQL tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -23,12 +38,35 @@ jobs:
           java-version: '17'
           cache: maven
 
-      - name: Build and test
+      - name: Create PostgreSQL test databases
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE mantis_it;" \
+            -c "CREATE DATABASE mantis_it_upgrade;"
+
+      - name: Unit tests + Flyway/PostgreSQL integration & upgrade tests
         working-directory: backend
-        run: mvn -B -ntp verify
+        env:
+          PG_IT_URL: jdbc:postgresql://localhost:5432/mantis_it
+          PG_IT_UPGRADE_URL: jdbc:postgresql://localhost:5432/mantis_it_upgrade
+          PG_IT_USER: postgres
+          PG_IT_PASSWORD: postgres
+        run: mvn -B -ntp -Ppostgres-it verify
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: |
+            backend/target/surefire-reports/
+            backend/target/failsafe-reports/
+          if-no-files-found: ignore
 
   frontend:
-    name: Frontend build
+    name: Frontend logic tests & production build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,9 +82,110 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - name: Build
+      - name: Logic tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Production build
         working-directory: frontend
         run: npm run build
+
+  e2e:
+    name: Playwright browser regression (real backend + PostgreSQL)
+    runs-on: ubuntu-latest
+    needs: [backend]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mantis_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Build backend jar
+        working-directory: backend
+        run: mvn -B -ntp -DskipTests package
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies and Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Start backend against PostgreSQL
+        env:
+          DB_URL: jdbc:postgresql://localhost:5432/mantis_e2e
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+          ADMIN_PASSWORD: root
+          SEED_SAMPLE_DATA: 'true'
+          LOGIN_THROTTLE_ENABLED: 'false'
+          API_RATE_LIMIT_ENABLED: 'false'
+        run: |
+          java -jar backend/target/mantis-backend-1.0.0.jar > /tmp/backend.log 2>&1 &
+          echo $! > /tmp/backend.pid
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8080/actuator/health | grep -q '"status":"UP"'; then
+              echo "Backend is healthy"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Backend did not become healthy"; tail -n 120 /tmp/backend.log; exit 1
+
+      - name: Create deterministic reporter account for browser tests
+        run: |
+          TOKEN=$(curl -fsS -X POST http://localhost:8080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"username":"administrator","password":"root"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['token'])")
+          curl -fsS -X POST http://localhost:8080/api/users \
+            -H "Authorization: Bearer ${TOKEN}" \
+            -H 'Content-Type: application/json' \
+            -d '{"username":"e2e_reporter","realname":"E2E Reporter","email":"e2e_reporter@example.test","password":"ReporterPass!2026","accessLevel":25,"enabled":true}' > /dev/null
+
+      - name: Run Playwright chromium suite
+        working-directory: frontend
+        env:
+          MANTIS_API_URL: http://localhost:8080
+          MANTIS_ADMIN_USERNAME: administrator
+          MANTIS_ADMIN_PASSWORD: root
+          MANTIS_TEST_USERNAME: e2e_reporter
+          MANTIS_TEST_PASSWORD: ReporterPass!2026
+        run: npx playwright test --project=chromium
+
+      - name: Upload Playwright report and backend log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+            /tmp/backend.log
+          if-no-files-found: ignore
 
   importer:
     name: Importer tests (MantisBT data migration)
@@ -62,17 +201,21 @@ jobs:
       - name: Install test dependencies
         run: pip install pgserver psycopg2-binary pymysql
 
-      # starts an embedded PostgreSQL, loads a nasty MantisBT fixture, runs tools/import_mantis.py and checks every table;
-      # the target schema is generated from the JPA entities, so a renamed column breaks this job.
-      # (The same suite against a MySQL source: tools/tests/test_importer_mysql.py, needs a local mysqld - see IMPORT.md)
       - name: Importer end-to-end tests
         working-directory: tools/tests
         run: python -m unittest test_importer -v
 
   docker:
-    name: Docker images
+    name: Docker images + full compose smoke
     runs-on: ubuntu-latest
     needs: [backend, frontend]
+    env:
+      POSTGRES_PASSWORD: ci-postgres-password-2026
+      JWT_SECRET: ci-jwt-secret-0123456789abcdefghijklmnopqrstuvwxyz
+      ADMIN_PASSWORD: ci-admin-password-2026
+      FRONTEND_PORT: 8081
+      BACKEND_PORT: 8080
+      POSTGRES_PORT: 5432
     steps:
       - uses: actions/checkout@v4
 
@@ -82,3 +225,30 @@ jobs:
       - name: Build frontend image
         run: docker build -t mantis-frontend:ci ./frontend
 
+      - name: Validate compose configuration
+        run: docker compose config --quiet
+
+      - name: Start full stack, verify health and proxy, then tear down
+        run: |
+          docker compose up -d --build
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8080/actuator/health | grep -q '"status":"UP"' && curl -fsS http://localhost:8081/ > /dev/null; then
+              echo "Compose stack is healthy"
+              break
+            fi
+            if [ "$i" -eq 60 ]; then
+              docker compose ps
+              docker compose logs --tail=150
+              exit 1
+            fi
+            sleep 3
+          done
+          curl -fsS http://localhost:8081/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"username\":\"administrator\",\"password\":\"${ADMIN_PASSWORD}\"}" | grep -q '"token"'
+          docker compose ps
+          docker compose down -v
+
+      - name: Show compose logs on failure
+        if: failure()
+        run: docker compose logs --tail=200

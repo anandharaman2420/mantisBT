@@ -13,17 +13,19 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: update          # tables are created / altered automatically at startup
+      # Development default keeps the existing Hibernate-friendly workflow. Migrations (V1-V3)
+      # are still applied first and are idempotent. Production overrides this to validate.
+      ddl-auto: ${JPA_DDL_AUTO:update}
     properties:
       hibernate:
         format_sql: false
   flyway:
     enabled: ${FLYWAY_ENABLED:true}
-    # The database already existed before migrations were introduced: baseline it at 0 so
-    # V1 (the Phase 10 reporting ledger) is applied to existing installations. A brand-new
-    # database runs V1 immediately and Hibernate creates the remaining tables afterwards.
+    # Existing pre-Flyway databases are baselined at 0, then V1, V2 and V3 apply additively.
+    # V3 is the complete idempotent schema baseline for fresh databases.
     baseline-on-migrate: true
     baseline-version: 0
+    validate-on-migrate: true
     locations: classpath:db/migration
   mail:
     host: ${MAIL_HOST:localhost}
@@ -37,6 +39,31 @@ spring:
     multipart:
       max-file-size: 5MB
       max-request-size: 6MB
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+  health:
+    # SMTP is optional; an unreachable mail server must not make the web/API readiness probe fail.
+    mail:
+      enabled: ${MAIL_HEALTH_ENABLED:false}
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+
+logging:
+  pattern:
+    # Every line carries the request correlation id (set by CorrelationIdFilter); secrets,
+    # tokens, request bodies and attachment contents are never logged.
+    level: "%5p [corr=%X{correlationId:-}]"
 
 app:
   jwt:
@@ -83,8 +110,10 @@ app:
       requests-per-minute: ${API_RATE_LIMIT_RPM:120}
     attachment:
       max-size-bytes: ${API_ATTACHMENT_MAX_BYTES:5242880}  # hard upload limit for web UI + REST (5 MB default)
-  # default admin created on first start (same defaults as MantisBT: administrator / root)
+  # default admin created on first start only when the user table is empty (same defaults as MantisBT in dev).
+  # Production requires ADMIN_PASSWORD and never resets an existing password.
   seed:
-    admin-username: administrator
-    admin-password: root
-    admin-email: root@localhost
+    admin-username: ${ADMIN_USERNAME:administrator}
+    admin-password: ${ADMIN_PASSWORD:root}
+    admin-email: ${ADMIN_EMAIL:root@localhost}
+    sample-data: ${SEED_SAMPLE_DATA:true}

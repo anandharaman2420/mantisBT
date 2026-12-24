@@ -5,7 +5,9 @@
     "ng": "ng",
     "start": "ng serve --proxy-config proxy.conf.json",
     "build": "ng build",
-    "test": "node --experimental-strip-types --no-warnings --test src/app/pages/*.logic.test.ts"
+    "test": "node --experimental-strip-types --no-warnings --test src/app/pages/*.logic.test.ts",
+    "test:e2e": "playwright test",
+    "test:e2e:chromium": "playwright test --project=chromium"
   },
   "private": true,
   "dependencies": {

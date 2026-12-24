@@ -1,5 +1,7 @@
 # Phase 3 Plan — Production Hardening & Daily-Driver Parity
 
+> **Historical proposal (2026-11-21):** retained as background only. Several checked items below describe earlier work or expectations that were not present at Phase 12 start; current production configuration, migrations, CI and evidence are documented in [`docs/ai/`](ai/) and [`docs/PRODUCTION_RUNBOOK.md`](PRODUCTION_RUNBOOK.md), which are authoritative.
+
 **Status:** proposal · **Date:** 2026-11-21 · **Base:** `phase-2` @ `f0b5447`
 
 This plan turns the working Phase 2 port into something that can safely replace a live MantisBT

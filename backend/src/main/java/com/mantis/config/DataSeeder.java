@@ -8,7 +8,12 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** First-start data (Mantis admin/install.php equivalent): default administrator + a sample project. */
+/**
+ * First-start data (Mantis admin/install.php equivalent): default administrator + optional sample
+ * project. The administrator is created only when the user table is completely empty; restarts
+ * never reset or rewrite an existing password. Production disables sample data and requires an
+ * explicit ADMIN_PASSWORD validated by {@link StartupSecurityValidator}.
+ */
 @Component
 public class DataSeeder implements CommandLineRunner {
     private final UserRepository users;
@@ -16,19 +21,25 @@ public class DataSeeder implements CommandLineRunner {
     private final CategoryRepository categories;
     private final PasswordEncoder encoder;
     private final String adminUser, adminPass, adminEmail;
+    private final boolean sampleData;
 
     public DataSeeder(UserRepository users, ProjectRepository projects, CategoryRepository categories,
                       PasswordEncoder encoder,
                       @Value("${app.seed.admin-username}") String adminUser,
                       @Value("${app.seed.admin-password}") String adminPass,
-                      @Value("${app.seed.admin-email}") String adminEmail) {
+                      @Value("${app.seed.admin-email}") String adminEmail,
+                      @Value("${app.seed.sample-data:true}") boolean sampleData) {
         this.users = users; this.projects = projects; this.categories = categories; this.encoder = encoder;
         this.adminUser = adminUser; this.adminPass = adminPass; this.adminEmail = adminEmail;
+        this.sampleData = sampleData;
     }
 
     @Override @Transactional
     public void run(String... args) {
         if (users.count() == 0) {
+            if (adminPass == null || adminPass.isBlank()) {
+                throw new IllegalStateException("Cannot create the initial administrator: app.seed.admin-password is blank");
+            }
             User u = new User();
             u.setUsername(adminUser);
             u.setRealname("Administrator");
@@ -38,7 +49,7 @@ public class DataSeeder implements CommandLineRunner {
             u.setProtectedUser(false);
             users.save(u);
         }
-        if (projects.count() == 0) {
+        if (sampleData && projects.count() == 0) {
             Project p = new Project();
             p.setName("Sample Project");
             p.setDescription("Created automatically on first start");
