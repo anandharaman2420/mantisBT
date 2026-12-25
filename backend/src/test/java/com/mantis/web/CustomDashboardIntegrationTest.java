@@ -3,10 +3,15 @@ package com.mantis.web;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mantis.domain.Lookups;
+import com.mantis.domain.Organization;
+import com.mantis.domain.OrganizationMember;
+import com.mantis.domain.OrganizationRole;
 import com.mantis.domain.Project;
 import com.mantis.domain.User;
+import com.mantis.repo.DashboardRepository;
 import com.mantis.repo.ProjectRepository;
 import com.mantis.repo.ProjectUserRepository;
+import com.mantis.repo.OrganizationRepository;
 import com.mantis.repo.UserRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -51,7 +56,10 @@ class CustomDashboardIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired ProjectRepository projects;
     @Autowired ProjectUserRepository projectUsers;
+    @Autowired com.mantis.repo.OrganizationMemberRepository organizationMembers;
+    @Autowired OrganizationRepository organizations;
     @Autowired UserRepository users;
+    @Autowired DashboardRepository dashboards;
     @Autowired PasswordEncoder encoder;
 
     String adminToken, managerToken, devToken, reporterToken, viewerToken, outsiderToken;
@@ -78,7 +86,10 @@ class CustomDashboardIntegrationTest {
             u.setUsername(username); u.setRealname(username);
             u.setEmail(username + "@example.com");
             u.setPassword(encoder.encode("secret1")); u.setAccessLevel(level);
-            return users.save(u);
+            User saved = users.save(u);
+            com.mantis.test.ProjectAccessTestSupport.member(organizationMembers,
+                    organizations.findBySlug(com.mantis.service.OrganizationService.DEFAULT_SLUG).orElseThrow(), saved);
+            return saved;
         });
     }
 
@@ -100,13 +111,13 @@ class CustomDashboardIntegrationTest {
     private Long publicProject(int methodology) throws Exception {
         Long projectId = createProject(adminToken, "D11 Public", methodology, Lookups.VS_PUBLIC);
         Project project = projects.findById(projectId).orElseThrow();
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("d-mgr").orElseThrow(), Lookups.MANAGER);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("d-dev").orElseThrow(), Lookups.DEVELOPER);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("d-rep").orElseThrow(), Lookups.REPORTER);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("d-view").orElseThrow(), Lookups.VIEWER);
         return projectId;
     }
@@ -161,6 +172,41 @@ class CustomDashboardIntegrationTest {
         if (isDefault != null) m.put("isDefault", isDefault);
         if (templateKey != null) m.put("templateKey", templateKey);
         return m;
+    }
+
+    @Test
+    void dashboardShareRejectsForeignOrganizationMemberWhileAllowingSameOrganizationMember() throws Exception {
+        Long pid = publicProject(Lookups.METHOD_SCRUM);
+        JsonNode created = createDashboard(devToken, pid,
+                dashboardForm("Tenant share check " + UUID.randomUUID(), "PRIVATE", null, null, null));
+        Long dashboardId = created.get("id").asLong();
+
+        MvcResult sameOrg = putJson(devToken, "/api/dashboards/" + dashboardId + "/shares",
+                Map.of("shares", List.of(Map.of("userId", viewerId, "accessLevel", Lookups.VIEWER))));
+        assertThat(sameOrg.getResponse().getStatus()).as(sameOrg.getResponse().getContentAsString()).isEqualTo(200);
+
+        String suffix = UUID.randomUUID().toString();
+        Organization foreign = new Organization();
+        foreign.setName("Foreign share org " + suffix);
+        foreign.setSlug("foreign-share-" + suffix);
+        foreign = organizations.saveAndFlush(foreign);
+        User foreignUser = new User();
+        foreignUser.setUsername("foreign-share-user-" + suffix);
+        foreignUser.setRealname("Foreign Share User");
+        foreignUser.setEmail("foreign-share-" + suffix + "@example.com");
+        foreignUser.setPassword(encoder.encode("secret1"));
+        foreignUser.setAccessLevel(Lookups.VIEWER);
+        foreignUser = users.saveAndFlush(foreignUser);
+        OrganizationMember membership = new OrganizationMember();
+        membership.setOrganization(foreign);
+        membership.setUser(foreignUser);
+        membership.setRole(OrganizationRole.MEMBER);
+        organizationMembers.saveAndFlush(membership);
+
+        MvcResult crossOrg = putJson(devToken, "/api/dashboards/" + dashboardId + "/shares",
+                Map.of("shares", List.of(Map.of("userId", foreignUser.getId(), "accessLevel", Lookups.VIEWER))));
+        assertThat(crossOrg.getResponse().getStatus()).as(crossOrg.getResponse().getContentAsString()).isEqualTo(400);
+        assertThat(dashboards.findById(dashboardId).orElseThrow()).isNotNull();
     }
 
     private Map<String, Object> widgetForm(String type, String title, Object query, String visualization,

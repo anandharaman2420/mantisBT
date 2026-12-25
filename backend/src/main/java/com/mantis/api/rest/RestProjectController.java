@@ -7,6 +7,7 @@ import com.mantis.repo.ProjectRepository;
 import com.mantis.repo.TagRepository;
 import com.mantis.repo.VersionRepository;
 import com.mantis.security.CurrentUser;
+import com.mantis.security.TenantContext;
 import com.mantis.service.AccessService;
 import com.mantis.service.IssueService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -37,12 +38,13 @@ public class RestProjectController {
     private final IssueService issues;
     private final AccessService access;
     private final CurrentUser current;
+    private final TenantContext tenant;
 
     public RestProjectController(ProjectRepository projects, CategoryRepository categories,
                                  VersionRepository versions, TagRepository tags, IssueService issues,
-                                 AccessService access, CurrentUser current) {
+                                 AccessService access, CurrentUser current, TenantContext tenant) {
         this.projects = projects; this.categories = categories; this.versions = versions; this.tags = tags;
-        this.issues = issues; this.access = access; this.current = current;
+        this.issues = issues; this.access = access; this.current = current; this.tenant = tenant;
     }
 
     @GetMapping("/projects")
@@ -108,7 +110,7 @@ public class RestProjectController {
     }
 
     private Map<String, TagDto> tagIndex() {
-        return tags.findAllByOrderByName().stream()
+        return tags.findByOrganizationIdOrderByName(tenant.requireTenant().organizationId()).stream()
                 .collect(Collectors.toMap(t -> t.getName().toLowerCase(), RestMapper::tag, (a, b) -> a));
     }
 }

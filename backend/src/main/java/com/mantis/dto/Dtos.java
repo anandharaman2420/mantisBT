@@ -2,6 +2,7 @@ package com.mantis.dto;
 
 import jakarta.validation.constraints.*;
 import jakarta.validation.Valid;
+import com.mantis.domain.OrganizationRole;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -12,9 +13,11 @@ public final class Dtos {
     private Dtos() {}
 
     public record UserRef(Long id, String username, String realname) {}
+    public record OrganizationMembershipView(Long id, String name, String slug, OrganizationRole role) {}
     public record UserView(Long id, String username, String realname, String email, int accessLevel,
                            boolean enabled, boolean protectedUser, Instant dateCreated, Instant lastVisit,
-                           boolean emailEnabled) {}
+                           boolean emailEnabled, OrganizationMembershipView activeOrganization,
+                           List<OrganizationMembershipView> organizations) {}
     public record ManagedUserView(Long id, String username, String realname, String email, int accessLevel,
                                   boolean enabled, boolean protectedUser, Instant dateCreated, Instant lastVisit,
                                   boolean emailEnabled, List<ProjectAssignmentView> projectAssignments) {}
@@ -26,6 +29,21 @@ public final class Dtos {
     public record ProjectAssignmentView(Long projectId, String projectName, int accessLevel) {}
     public record LoginRequest(@NotBlank String username, @NotBlank String password) {}
     public record LoginResponse(String token, UserView user) {}
+    public record OrganizationSwitchRequest(@NotNull Long organizationId) {}
+    public record OrganizationSwitchResponse(String token, OrganizationMembershipView organization,
+                                             OrganizationRole role) {}
+    public record OrganizationCreateRequest(@NotBlank @Size(max = 128) String name,
+                                            @Size(min = 2, max = 64)
+                                            @Pattern(regexp = "[a-z0-9]+(?:-[a-z0-9]+)*") String slug) {}
+    public record OrganizationUpdateRequest(@NotBlank @Size(max = 128) String name) {}
+    public record OrganizationView(Long id, String name, String slug, boolean enabled,
+                                   OrganizationRole role, Instant createdAt) {}
+    public record OrganizationMemberView(Long id, Long userId, String username, String realname,
+                                         OrganizationRole role, boolean active, Instant createdAt) {}
+    public record OrganizationMemberCreateRequest(@NotNull Long userId, @NotNull OrganizationRole role) {}
+    public record OrganizationMemberRoleRequest(@NotNull OrganizationRole role) {}
+    public record OrganizationMemberActiveRequest(@NotNull Boolean active) {}
+    public record PlatformOrganizationStatusRequest(@NotNull Boolean enabled) {}
     public record ChangePassword(@NotBlank String currentPassword, @NotBlank @Size(min = 6) String newPassword) {}
 
     public record ProjectView(Long id, String name, int status, boolean enabled, int viewState,

@@ -27,12 +27,20 @@ import java.time.Instant;
                 @Index(name = "idx_agile_event_issue_time", columnList = "issue_id, event_time"),
                 @Index(name = "idx_agile_event_assignee", columnList = "assignee_id"),
                 @Index(name = "idx_agile_event_epic", columnList = "epic_id"),
-                @Index(name = "idx_agile_event_target_version", columnList = "project_id, target_version")
+                @Index(name = "idx_agile_event_target_version", columnList = "project_id, target_version"),
+                @Index(name = "idx_agile_event_organization_time", columnList = "organization_id, event_time")
         })
 @Getter @Setter @NoArgsConstructor
 public class AgileIssueEvent {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    /**
+     * Tenant scope of the ledger row. Plain column (no FK) so the append-only evidence survives
+     * project/organization cleanup just like the existing plain project/issue/sprint ids.
+     */
+    @Column(name = "organization_id", nullable = false)
+    private Long organizationId;
 
     @Column(name = "project_id", nullable = false)
     private Long projectId;

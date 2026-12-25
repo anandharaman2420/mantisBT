@@ -5,11 +5,17 @@ import lombok.*;
 
 /** mantis_filters_table - saved filter criteria for issues */
 @Entity
-@Table(name = "mantis_filters_table")
+@Table(name = "mantis_filters_table",
+        indexes = @Index(name = "idx_filter_organization", columnList = "organization_id"))
 @Getter @Setter @NoArgsConstructor
 public class SavedFilter {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @ManyToOne(optional = false, fetch = FetchType.LAZY)
+    @JoinColumn(name = "organization_id", nullable = false,
+            foreignKey = @ForeignKey(name = "fk_saved_filter_organization"))
+    private Organization organization;
 
     @ManyToOne(optional = false, fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id")

@@ -9,8 +9,10 @@ import com.mantis.domain.User;
 import com.mantis.dto.Dtos.*;
 import com.mantis.repo.SavedFilterRepository;
 import com.mantis.security.CurrentUser;
+import com.mantis.security.TenantContext;
 import com.mantis.service.AccessService;
 import com.mantis.service.Mapper;
+import com.mantis.service.OrganizationService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,24 +31,30 @@ public class SavedFilterController {
     private final ObjectMapper mapper;
     private final com.mantis.service.FilterService filterService;
     private final com.mantis.service.ProjectConfigService projectConfig;
+    private final OrganizationService organizations;
+    private final TenantContext tenant;
 
     public SavedFilterController(SavedFilterRepository filters, CurrentUser current,
                                  AccessService access, ObjectMapper mapper,
                                  com.mantis.service.FilterService filterService,
-                                 com.mantis.service.ProjectConfigService projectConfig) {
+                                 com.mantis.service.ProjectConfigService projectConfig,
+                                 OrganizationService organizations, TenantContext tenant) {
         this.filters = filters;
         this.current = current;
         this.access = access;
         this.mapper = mapper;
         this.filterService = filterService;
         this.projectConfig = projectConfig;
+        this.organizations = organizations;
+        this.tenant = tenant;
     }
 
     @GetMapping
     public List<SavedFilterView> list(@RequestParam(required = false) Long projectId) {
         User me = current.get();
+        Long organizationId = tenant.requireTenant().organizationId();
         java.util.List<SavedFilterView> out = new java.util.ArrayList<>();
-        for (SavedFilter f : filters.findByUserIdOrderByNameAsc(me.getId())) {
+        for (SavedFilter f : filters.findByUserIdAndOrganizationIdOrderByNameAsc(me.getId(), organizationId)) {
             if (projectId == null || f.getProject() == null || f.getProject().getId().equals(projectId))
                 out.add(toView(f, me));
         }
@@ -54,7 +62,8 @@ public class SavedFilterController {
         java.util.Map<Long, Integer> levels = access.levels(me);
         Iterable<Long> pids = projectId == null ? levels.keySet() : List.of(projectId);
         java.util.Set<Long> seen = new java.util.HashSet<>();
-        for (SavedFilter own : filters.findByUserIdOrderByNameAsc(me.getId())) seen.add(own.getId());
+        for (SavedFilter own : filters.findByUserIdAndOrganizationIdOrderByNameAsc(me.getId(), organizationId))
+            seen.add(own.getId());
         for (Long pid : pids) {
             if (!levels.containsKey(pid)) continue;
             for (SavedFilter f : filters.findByProjectIdAndIsPublicTrueOrderByNameAsc(pid)) {
@@ -81,6 +90,8 @@ public class SavedFilterController {
         }
 
         SavedFilter f = new SavedFilter();
+        f.setOrganization(p != null ? p.getOrganization()
+                : organizations.requireEnabledOrganization(tenant.requireTenant().organizationId()));
         f.setUser(me);
         f.setProject(p);
         f.setName(form.name().trim());
@@ -93,7 +104,8 @@ public class SavedFilterController {
     @PutMapping("/{id}")
     public SavedFilterView update(@PathVariable Long id, @Valid @RequestBody SavedFilterForm form) {
         User me = current.get();
-        SavedFilter f = filters.findByIdAndUserId(id, me.getId())
+        Long organizationId = tenant.requireTenant().organizationId();
+        SavedFilter f = filters.findByIdAndUserIdAndOrganizationId(id, me.getId(), organizationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Filter not found"));
         validateCriteria(form.criteria());
 
@@ -108,6 +120,8 @@ public class SavedFilterController {
             if (p == null) p = cp;
         }
 
+        f.setOrganization(p != null ? p.getOrganization()
+                : organizations.requireEnabledOrganization(organizationId));
         f.setName(form.name().trim());
         f.setProject(p);
         f.setPublic(publicAllowed(me, p, form.isPublic()));
@@ -119,7 +133,8 @@ public class SavedFilterController {
     @DeleteMapping("/{id}")
     public void delete(@PathVariable Long id) {
         User me = current.get();
-        SavedFilter f = filters.findByIdAndUserId(id, me.getId())
+        Long organizationId = tenant.requireTenant().organizationId();
+        SavedFilter f = filters.findByIdAndUserIdAndOrganizationId(id, me.getId(), organizationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Filter not found"));
 
         filters.delete(f);

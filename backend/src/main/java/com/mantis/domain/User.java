@@ -23,4 +23,10 @@ public class User {
     @Column(name = "login_count") private int loginCount = 0;
     /** e-mail notifications on/off (default true also for rows that already exist) */
     @Column(name = "email_enabled", columnDefinition = "boolean default true") private boolean emailEnabled = true;
+    /**
+     * Explicit platform-administrator flag (Phase 13). Deliberately independent of both organization
+     * roles and the legacy per-project access level; platform admins receive no implicit project access.
+     */
+    @Column(name = "platform_admin", nullable = false, columnDefinition = "boolean default false")
+    private boolean platformAdmin = false;
 }

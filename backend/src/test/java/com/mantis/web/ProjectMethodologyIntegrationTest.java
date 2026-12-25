@@ -3,11 +3,15 @@ package com.mantis.web;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mantis.domain.Lookups;
+import com.mantis.domain.Organization;
 import com.mantis.domain.Project;
 import com.mantis.domain.User;
 import com.mantis.repo.CategoryRepository;
+import com.mantis.repo.OrganizationRepository;
+import com.mantis.repo.OrganizationMemberRepository;
 import com.mantis.repo.ProjectRepository;
 import com.mantis.repo.UserRepository;
+import com.mantis.service.OrganizationService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -50,6 +54,8 @@ class ProjectMethodologyIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired UserRepository users;
     @Autowired ProjectRepository projects;
+    @Autowired OrganizationRepository organizations;
+    @Autowired OrganizationMemberRepository organizationMembers;
     @Autowired CategoryRepository categories;
     @Autowired PasswordEncoder encoder;
 
@@ -68,6 +74,8 @@ class ProjectMethodologyIntegrationTest {
             u.setAccessLevel(Lookups.REPORTER);
             return users.save(u);
         });
+        com.mantis.test.ProjectAccessTestSupport.member(organizationMembers,
+                organizations.findBySlug(OrganizationService.DEFAULT_SLUG).orElseThrow(), reporter);
         reporterId = reporter.getId();
         assertThat(reporter.getId()).isNotNull();
         adminToken = login("administrator", "root");
@@ -162,6 +170,7 @@ class ProjectMethodologyIntegrationTest {
     @Test
     void existingMethodologyCanBeKeptWhenEditionNoLongerOffersIt() throws Exception {
         Project legacy = new Project();
+        legacy.setOrganization(organizations.findBySlug(OrganizationService.DEFAULT_SLUG).orElseThrow());
         legacy.setName("Legacy Kanban " + UUID.randomUUID());
         legacy.setMethodology(Lookups.METHOD_KANBAN);
         projects.save(legacy);

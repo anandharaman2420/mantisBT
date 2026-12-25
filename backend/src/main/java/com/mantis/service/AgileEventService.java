@@ -2,6 +2,7 @@ package com.mantis.service;
 
 import com.mantis.domain.*;
 import com.mantis.repo.AgileIssueEventRepository;
+import com.mantis.repo.ProjectRepository;
 import com.mantis.repo.SprintRepository;
 import org.springframework.stereotype.Service;
 
@@ -22,12 +23,14 @@ public class AgileEventService {
     private final AgileIssueEventRepository events;
     private final SprintRepository sprints;
     private final StatusCategoryService categories;
+    private final ProjectRepository projects;
 
     public AgileEventService(AgileIssueEventRepository events, SprintRepository sprints,
-                             StatusCategoryService categories) {
+                             StatusCategoryService categories, ProjectRepository projects) {
         this.events = events;
         this.sprints = sprints;
         this.categories = categories;
+        this.projects = projects;
     }
 
     // ------------------------------------------------------------------ issue history
@@ -125,6 +128,8 @@ public class AgileEventService {
             e.setFixedVersion(normalizeVersion(newValue));
         } else if (AgileEventType.PROJECT_MOVED.equals(type) && newNumeric != null) {
             e.setProjectId(newNumeric);
+            Organization targetOrg = projects.findById(newNumeric).map(Project::getOrganization).orElse(null);
+            if (targetOrg != null) e.setOrganizationId(targetOrg.getId());
         }
 
         events.save(e);
@@ -145,6 +150,7 @@ public class AgileEventService {
             default -> AgileEventType.SPRINT_UPDATED;
         };
         AgileIssueEvent e = new AgileIssueEvent();
+        e.setOrganizationId(sprint.getProject().getOrganization().getId());
         e.setProjectId(sprint.getProject().getId());
         e.setSprintId(sprint.getId());
         e.setEventType(type);
@@ -163,6 +169,7 @@ public class AgileEventService {
     /** Internal scope marker (not shown in sprint history); used to pin the completion boundary. */
     public void recordSprintMarker(Sprint sprint, User actor, String type) {
         AgileIssueEvent e = new AgileIssueEvent();
+        e.setOrganizationId(sprint.getProject().getOrganization().getId());
         e.setProjectId(sprint.getProject().getId());
         e.setSprintId(sprint.getId());
         e.setEventType(type);
@@ -188,6 +195,7 @@ public class AgileEventService {
 
     private AgileIssueEvent snapshot(Issue issue, User actor, String type) {
         AgileIssueEvent e = new AgileIssueEvent();
+        e.setOrganizationId(issue.getProject().getOrganization().getId());
         e.setProjectId(issue.getProject().getId());
         e.setIssueId(issue.getId());
         e.setEventType(type);

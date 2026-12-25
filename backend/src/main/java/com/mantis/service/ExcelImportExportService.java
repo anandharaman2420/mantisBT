@@ -154,6 +154,9 @@ public class ExcelImportExportService {
                 if (filterId == null) throw bad("filterId is required for scope FILTER");
                 SavedFilter f = savedFilters.findById(filterId)
                         .orElseThrow(() -> notFound("Saved filter not found"));
+                if (f.getOrganization() == null || p.getOrganization() == null
+                        || !f.getOrganization().getId().equals(p.getOrganization().getId()))
+                    throw notFound("Saved filter not found");
                 boolean owner = f.getUser().getId().equals(me.getId());
                 boolean shared = f.isPublic() && f.getProject() != null
                         && f.getProject().getId().equals(projectId)
@@ -769,10 +772,11 @@ public class ExcelImportExportService {
 
             Map<String, User> usersByName = new LinkedHashMap<>();
             for (User u : users.findAllByOrderByUsername())
-                usersByName.putIfAbsent(u.getUsername().toLowerCase(Locale.ROOT), u);
+                if (access.isActiveOrganizationMember(u, p.getOrganization().getId()))
+                    usersByName.putIfAbsent(u.getUsername().toLowerCase(Locale.ROOT), u);
             plan.usersByUsername = usersByName;
 
-            for (CustomField f : fields.findAll())
+            for (CustomField f : fields.findByOrganizationIdOrderByName(p.getOrganization().getId()))
                 plan.fieldByName.put(f.getName().toLowerCase(Locale.ROOT), f);
             for (CustomFieldProject link : customFieldService.effectiveLinks(p))
                 plan.linkedFieldIds.add(link.getField().getId());

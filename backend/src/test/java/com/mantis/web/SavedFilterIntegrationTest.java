@@ -4,8 +4,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mantis.domain.SavedFilter;
 import com.mantis.domain.User;
+import com.mantis.repo.OrganizationRepository;
+import com.mantis.repo.OrganizationMemberRepository;
 import com.mantis.repo.SavedFilterRepository;
 import com.mantis.repo.UserRepository;
+import com.mantis.service.OrganizationService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,6 +45,8 @@ class SavedFilterIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired UserRepository users;
     @Autowired SavedFilterRepository filters;
+    @Autowired OrganizationRepository organizations;
+    @Autowired OrganizationMemberRepository organizationMembers;
     @Autowired PasswordEncoder encoder;
 
     String firstToken;
@@ -67,7 +72,10 @@ class SavedFilterIntegrationTest {
         user.setEmail(name + "@example.com");
         user.setPassword(encoder.encode("secret1"));
         user.setAccessLevel(accessLevel);
-        return users.save(user);
+        User saved = users.save(user);
+        com.mantis.test.ProjectAccessTestSupport.member(organizationMembers,
+                organizations.findBySlug(OrganizationService.DEFAULT_SLUG).orElseThrow(), saved);
+        return saved;
     }
 
     private String login(String name) throws Exception {
@@ -136,6 +144,7 @@ class SavedFilterIntegrationTest {
     @Test
     void legacyPublicFilterRemainsVisibleOnlyToItsCreator() throws Exception {
         SavedFilter legacy = new SavedFilter();
+        legacy.setOrganization(organizations.findBySlug(OrganizationService.DEFAULT_SLUG).orElseThrow());
         legacy.setUser(users.findByUsername("filter-owner").orElseThrow());
         legacy.setName("Legacy shared");
         legacy.setPublic(true);

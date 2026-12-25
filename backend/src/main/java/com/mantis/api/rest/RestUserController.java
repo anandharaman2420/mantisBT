@@ -33,7 +33,7 @@ public class RestUserController {
     @GetMapping("/users/{id}")
     public UserDto get(@PathVariable Long id) {
         User me = current.get();
-        if (!me.getId().equals(id) && !access.isAdmin(me))
+        if (!me.getId().equals(id) && !access.isPlatformAdmin(me))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied");
         User u = users.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));

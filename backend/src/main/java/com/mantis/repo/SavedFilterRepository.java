@@ -9,9 +9,11 @@ import java.util.Optional;
 public interface SavedFilterRepository extends JpaRepository<SavedFilter, Long> {
     @EntityGraph(attributePaths = {"user", "project"})
     List<SavedFilter> findByUserIdOrderByNameAsc(Long userId);
+    List<SavedFilter> findByUserIdAndOrganizationIdOrderByNameAsc(Long userId, Long organizationId);
 
     @EntityGraph(attributePaths = {"user", "project"})
     Optional<SavedFilter> findByIdAndUserId(Long id, Long userId);
+    Optional<SavedFilter> findByIdAndUserIdAndOrganizationId(Long id, Long userId, Long organizationId);
 
     @EntityGraph(attributePaths = {"user", "project"})
     List<SavedFilter> findByProjectIdAndIsPublicTrueOrderByNameAsc(Long projectId);

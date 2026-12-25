@@ -1,8 +1,11 @@
 package com.mantis.web;
 
 import com.mantis.domain.Lookups;
+import com.mantis.domain.Organization;
 import com.mantis.domain.Project;
+import com.mantis.repo.OrganizationRepository;
 import com.mantis.repo.ProjectRepository;
+import com.mantis.service.OrganizationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -38,10 +41,13 @@ class SprintEntitlementIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired ProjectRepository projects;
+    @Autowired OrganizationRepository organizations;
 
     @Test
     void basicEditionRejectsBacklogAndSprints() throws Exception {
+        Organization org = organizations.findBySlug(OrganizationService.DEFAULT_SLUG).orElseThrow();
         Project p = new Project();
+        p.setOrganization(org);
         p.setName("Legacy Scrum " + UUID.randomUUID());
         p.setMethodology(Lookups.METHOD_SCRUM);
         projects.save(p);

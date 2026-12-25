@@ -41,7 +41,7 @@ public class NotificationService {
     public void issueUpdated(User actor, Issue i, List<String[]> changes, String note) {
         if (changes.isEmpty() && (note == null || note.isBlank())) return;
         List<String> lines = new ArrayList<>();
-        for (String[] c : changes) lines.add(describe(c));
+        for (String[] c : changes) lines.add(describe(c, i));
         String headline = i.getStatus() >= Lookups.RESOLVED
                 ? "The issue is now " + Lookups.label(Lookups.STATUS, i.getStatus()).toUpperCase() + " (" + actor.getUsername() + ")."
                 : "The issue has been UPDATED by " + actor.getUsername() + ".";
@@ -97,13 +97,13 @@ public class NotificationService {
         return b.toString();
     }
 
-    private String describe(String[] c) {
+    private String describe(String[] c, Issue issue) {
         String f = c[0], o = c[1], n = c[2];
         if (o == null && n == null) return f.replace('_', ' ') + " updated";
-        return f.replace('_', ' ') + ": " + show(f, o) + " -> " + show(f, n);
+        return f.replace('_', ' ') + ": " + show(f, o, issue) + " -> " + show(f, n, issue);
     }
 
-    private String show(String field, String v) {
+    private String show(String field, String v, Issue issue) {
         if (v == null || v.isBlank()) return "(none)";
         try {
             switch (field) {
@@ -113,8 +113,15 @@ public class NotificationService {
                 case "severity": return Lookups.label(Lookups.SEVERITY, Integer.parseInt(v));
                 case "reproducibility": return Lookups.label(Lookups.REPRODUCIBILITY, Integer.parseInt(v));
                 case "view_state": return Lookups.label(Lookups.VIEW_STATE, Integer.parseInt(v));
-                case "project_id": return projects.findById(Long.parseLong(v)).map(Project::getName).orElse("#" + v);
-                case "handler_id": return users.findById(Long.parseLong(v)).map(User::getUsername).orElse("#" + v);
+                case "project_id": return projects.findById(Long.parseLong(v))
+                        .filter(project -> project.getOrganization() != null && issue.getProject().getOrganization() != null
+                                && project.getOrganization().getId().equals(issue.getProject().getOrganization().getId())
+                                && project.getId().equals(issue.getProject().getId()))
+                        .map(Project::getName).orElse("(unavailable)");
+                case "handler_id": return users.findById(Long.parseLong(v))
+                        .filter(user -> issue.getProject().getOrganization() != null
+                                && access.isActiveOrganizationMember(user, issue.getProject().getOrganization().getId()))
+                        .map(User::getUsername).orElse("(unavailable)");
                 default: return v;
             }
         } catch (NumberFormatException e) { return v; }

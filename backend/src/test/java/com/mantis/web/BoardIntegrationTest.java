@@ -7,6 +7,7 @@ import com.mantis.domain.Project;
 import com.mantis.domain.User;
 import com.mantis.repo.ProjectRepository;
 import com.mantis.repo.ProjectUserRepository;
+import com.mantis.repo.OrganizationRepository;
 import com.mantis.repo.UserRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,8 @@ class BoardIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired ProjectRepository projects;
     @Autowired ProjectUserRepository projectUsers;
+    @Autowired com.mantis.repo.OrganizationMemberRepository organizationMembers;
+    @Autowired OrganizationRepository organizations;
     @Autowired UserRepository users;
     @Autowired PasswordEncoder encoder;
 
@@ -92,7 +95,10 @@ class BoardIntegrationTest {
             User u = new User();
             u.setUsername(name); u.setRealname(name); u.setEmail(name + "@example.com");
             u.setPassword(encoder.encode("secret1")); u.setAccessLevel(level);
-            return users.save(u);
+            User saved = users.save(u);
+            com.mantis.test.ProjectAccessTestSupport.member(organizationMembers,
+                    organizations.findBySlug(com.mantis.service.OrganizationService.DEFAULT_SLUG).orElseThrow(), saved);
+            return saved;
         });
     }
 
@@ -117,13 +123,13 @@ class BoardIntegrationTest {
 
     private void grantTeam(Long projectId) {
         Project project = projects.findById(projectId).orElseThrow();
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("board-mgr").orElseThrow(), Lookups.MANAGER);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("board-dev").orElseThrow(), Lookups.DEVELOPER);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("board-rep").orElseThrow(), Lookups.REPORTER);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("board-viewer").orElseThrow(), Lookups.VIEWER);
     }
 

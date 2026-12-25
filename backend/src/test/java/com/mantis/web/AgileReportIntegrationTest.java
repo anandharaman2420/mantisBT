@@ -54,6 +54,7 @@ class AgileReportIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired ProjectRepository projects;
     @Autowired ProjectUserRepository projectUsers;
+    @Autowired com.mantis.repo.OrganizationMemberRepository organizationMembers;
     @Autowired UserRepository users;
     @Autowired PasswordEncoder encoder;
 
@@ -101,9 +102,9 @@ class AgileReportIntegrationTest {
         Long projectId = json.readTree(r.getResponse().getContentAsString()).get("id").asLong();
         if (viewState == null || viewState != Lookups.VS_PRIVATE) {
             Project project = projects.findById(projectId).orElseThrow();
-            com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+            com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                     users.findById(devId).orElseThrow(), Lookups.DEVELOPER);
-            com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+            com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                     users.findById(viewerId).orElseThrow(), Lookups.VIEWER);
         }
         return projectId;

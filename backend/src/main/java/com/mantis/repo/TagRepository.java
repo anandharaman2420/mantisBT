@@ -7,5 +7,9 @@ import java.util.Optional;
 
 public interface TagRepository extends JpaRepository<Tag, Long> {
     Optional<Tag> findByNameIgnoreCase(String name);
+    Optional<Tag> findByNameIgnoreCaseAndOrganizationId(String name, Long organizationId);
+    boolean existsByNameIgnoreCaseAndOrganizationId(String name, Long organizationId);
+    java.util.Optional<Tag> findByIdAndOrganizationId(Long id, Long organizationId);
     List<Tag> findAllByOrderByName();
+    List<Tag> findByOrganizationIdOrderByName(Long organizationId);
 }

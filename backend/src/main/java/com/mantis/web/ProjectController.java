@@ -4,9 +4,11 @@ import com.mantis.domain.*;
 import com.mantis.dto.Dtos.*;
 import com.mantis.repo.*;
 import com.mantis.security.CurrentUser;
+import com.mantis.security.TenantContext;
 import com.mantis.service.AccessService;
 import com.mantis.service.EntitlementService;
 import com.mantis.service.Mapper;
+import com.mantis.service.OrganizationService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +39,8 @@ public class ProjectController {
     private final SprintIssueRepository sprintIssues;
     private final SprintHistoryRepository sprintHistory;
     private final KanbanWipLimitRepository wipLimits;
+    private final OrganizationService organizations;
+    private final TenantContext tenant;
 
     public ProjectController(ProjectRepository projects, CategoryRepository categories, VersionRepository versions,
                              ProjectUserRepository members, UserRepository users, IssueRepository issues,
@@ -44,12 +48,13 @@ public class ProjectController {
                              CustomFieldProjectRepository fieldLinks, SavedFilterRepository savedFilters,
                              EntitlementService entitlements, SprintRepository sprints,
                              SprintIssueRepository sprintIssues, SprintHistoryRepository sprintHistory,
-                             KanbanWipLimitRepository wipLimits) {
+                             KanbanWipLimitRepository wipLimits, OrganizationService organizations,
+                             TenantContext tenant) {
         this.projects = projects; this.categories = categories; this.versions = versions; this.members = members;
         this.users = users; this.issues = issues; this.news = news; this.current = current; this.access = access;
         this.fieldLinks = fieldLinks; this.savedFilters = savedFilters; this.entitlements = entitlements;
         this.sprints = sprints; this.sprintIssues = sprintIssues; this.sprintHistory = sprintHistory;
-        this.wipLimits = wipLimits;
+        this.wipLimits = wipLimits; this.organizations = organizations; this.tenant = tenant;
     }
 
     private ResponseStatusException bad(String m) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, m); }
@@ -59,7 +64,8 @@ public class ProjectController {
     public List<ProjectView> list() {
         User me = current.get();
         Map<Long, Integer> levels = access.levels(me);
-        return projects.findAllByOrderByName().stream().filter(p -> levels.containsKey(p.getId()))
+        return projects.findByOrganizationIdOrderByName(tenant.requireTenant().organizationId()).stream()
+                .filter(p -> levels.containsKey(p.getId()))
                 .map(p -> Mapper.project(p, levels.get(p.getId()))).toList();
     }
 
@@ -74,8 +80,11 @@ public class ProjectController {
     public ProjectView create(@Valid @RequestBody ProjectForm f) {
         User me = current.get();
         access.requireAdmin(me);
-        if (projects.existsByName(f.name().trim())) throw new ResponseStatusException(HttpStatus.CONFLICT, "A project with this name already exists");
+        Organization organization = organizations.requireEnabledOrganization(tenant.requireTenant().organizationId());
+        if (projects.existsByOrganizationIdAndName(organization.getId(), f.name().trim()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A project with this name already exists");
         Project p = new Project();
+        p.setOrganization(organization);
         apply(p, f);
         applyHierarchy(me, p, f);
         p.setName(f.name().trim());
@@ -83,7 +92,7 @@ public class ProjectController {
         Category c = new Category();
         c.setProject(p); c.setName("General");
         categories.save(c);
-        return Mapper.project(p, me.getAccessLevel());
+        return Mapper.project(p, access.levelIn(me, p));
     }
 
     @PutMapping("/{id}")
@@ -91,7 +100,8 @@ public class ProjectController {
         User me = current.get();
         Project p = access.projectOrThrow(id);
         int lvl = access.require(me, p, Lookups.MANAGER);
-        if (!p.getName().equals(f.name().trim()) && projects.existsByName(f.name().trim()))
+        if (!p.getName().equals(f.name().trim())
+                && projects.existsByOrganizationIdAndName(p.getOrganization().getId(), f.name().trim()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A project with this name already exists");
         apply(p, f);
         applyHierarchy(me, p, f);
@@ -104,7 +114,8 @@ public class ProjectController {
         access.requireAdmin(current.get());
         Project p = access.projectOrThrow(id);
         if (issues.countByProjectId(id) > 0) throw bad("Project still has issues. Disable it instead of deleting.");
-        if (projects.existsByParentId(id)) throw bad("Project still has sub-projects. Delete or move them first.");
+        if (projects.existsByParentIdAndOrganizationId(id, p.getOrganization().getId()))
+            throw bad("Project still has sub-projects. Delete or move them first.");
         news.findAll().stream().filter(n -> n.getProject() != null && n.getProject().getId().equals(id)).forEach(news::delete);
         sprintIssues.deleteByProjectId(id);
         sprintHistory.deleteByProjectId(id);
@@ -131,6 +142,9 @@ public class ProjectController {
                     Project parent = access.projectOrThrow(want);
                     if (p.getId() != null && access.subtreeIds(p.getId()).contains(parent.getId()))
                         throw bad("A project cannot be placed below itself or one of its sub-projects");
+                    if (p.getOrganization() != null && !p.getOrganization().getId()
+                            .equals(parent.getOrganization().getId()))
+                        throw bad("A project can only be placed below a project of the same organization");
                     p.setParent(parent);
                 }
             }
@@ -285,6 +299,8 @@ public class ProjectController {
             throw bad("Invalid access level");
         if (f.accessLevel() > lvl) throw bad("You cannot grant a higher level than your own");
         User u = users.findById(f.userId()).orElseThrow(() -> bad("User not found"));
+        if (!access.isActiveOrganizationMember(u, p.getOrganization().getId()))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found");
         ProjectUser pu = members.findByProjectIdAndUserId(id, u.getId()).orElseGet(() -> {
             ProjectUser n = new ProjectUser(); n.setProject(p); n.setUser(u); return n;
         });

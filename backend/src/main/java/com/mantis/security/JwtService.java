@@ -23,18 +23,37 @@ public class JwtService {
     }
 
     public String generate(String username) {
+        return generate(username, null);
+    }
+
+    public String generate(String username, Long organizationId) {
         Date now = new Date();
-        return Jwts.builder().subject(username).issuedAt(now)
-                .expiration(new Date(now.getTime() + expiryMillis)).signWith(key).compact();
+        var builder = Jwts.builder().subject(username).issuedAt(now)
+                .expiration(new Date(now.getTime() + expiryMillis));
+        if (organizationId != null) builder.claim("organizationId", organizationId);
+        return builder.signWith(key).compact();
     }
 
     /** @return the username if the token is valid */
     public Optional<String> validate(String token) {
+        return validateIdentity(token).map(Identity::username);
+    }
+
+    public Optional<Identity> validateIdentity(String token) {
         try {
             Claims c = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
-            return Optional.ofNullable(c.getSubject());
+            String username = c.getSubject();
+            if (username == null || username.isBlank()) return Optional.empty();
+            Object claim = c.get("organizationId");
+            if (claim == null) return Optional.of(new Identity(username, null));
+            if (!(claim instanceof Number number)) return Optional.empty();
+            long organizationId = number.longValue();
+            if (organizationId <= 0 || number.doubleValue() != organizationId) return Optional.empty();
+            return Optional.of(new Identity(username, organizationId));
         } catch (JwtException | IllegalArgumentException e) {
             return Optional.empty();
         }
     }
+
+    public record Identity(String username, Long organizationId) {}
 }

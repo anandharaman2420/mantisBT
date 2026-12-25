@@ -3,16 +3,21 @@ package com.mantis.web;
 import com.mantis.domain.Lookups;
 import com.mantis.domain.Project;
 import com.mantis.domain.ProjectUser;
+import com.mantis.domain.OrganizationMember;
+import com.mantis.domain.OrganizationRole;
 import com.mantis.domain.User;
 import com.mantis.dto.Dtos.*;
 import com.mantis.repo.SavedFilterRepository;
 import com.mantis.repo.ProjectRepository;
 import com.mantis.repo.ProjectUserRepository;
+import com.mantis.repo.OrganizationMemberRepository;
 import com.mantis.repo.UserRepository;
 import com.mantis.security.CurrentUser;
+import com.mantis.security.TenantContext;
 import com.mantis.service.AccessService;
 import com.mantis.service.ApiTokenService;
 import com.mantis.service.Mapper;
+import com.mantis.service.OrganizationService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -40,22 +45,34 @@ public class UserController {
     private final ApiTokenService apiTokens;
     private final ProjectRepository projects;
     private final ProjectUserRepository projectUsers;
+    private final OrganizationMemberRepository organizationMembers;
+    private final OrganizationService organizations;
+    private final TenantContext tenant;
 
     public UserController(UserRepository users, PasswordEncoder encoder, CurrentUser current,
                           AccessService access, SavedFilterRepository savedFilters, ApiTokenService apiTokens,
-                          ProjectRepository projects, ProjectUserRepository projectUsers) {
+                          ProjectRepository projects, ProjectUserRepository projectUsers,
+                          OrganizationMemberRepository organizationMembers, OrganizationService organizations,
+                          TenantContext tenant) {
         this.users = users; this.encoder = encoder; this.current = current; this.access = access;
         this.savedFilters = savedFilters; this.apiTokens = apiTokens;
         this.projects = projects; this.projectUsers = projectUsers;
+        this.organizationMembers = organizationMembers; this.organizations = organizations; this.tenant = tenant;
     }
 
     @GetMapping
     public List<ManagedUserView> list() {
-        access.requireAdmin(current.get());
+        access.requirePlatformAdmin(current.get());
         List<User> allUsers = users.findAllByOrderByUsername();
         Map<Long, List<ProjectAssignmentView>> assignmentsByUser = new HashMap<>();
-        if (!allUsers.isEmpty()) {
+        Set<Long> visibleProjectIds = tenant.identity()
+                .filter(identity -> identity.organizationId() != null)
+                .map(identity -> projects.findByOrganizationIdOrderByName(identity.organizationId()).stream()
+                        .map(Project::getId).collect(java.util.stream.Collectors.toSet()))
+                .orElseGet(Set::of);
+        if (!allUsers.isEmpty() && !visibleProjectIds.isEmpty()) {
             projectUsers.findAllByUserIdIn(allUsers.stream().map(User::getId).toList()).stream()
+                    .filter(pu -> visibleProjectIds.contains(pu.getProject().getId()))
                     .map(pu -> Map.entry(pu.getUser().getId(), new ProjectAssignmentView(
                             pu.getProject().getId(), pu.getProject().getName(), pu.getAccessLevel())))
                     .sorted(Comparator.comparing(entry -> entry.getValue().projectName(),
@@ -86,12 +103,14 @@ public class UserController {
     public List<UserRef> lookup() {
         User me = current.get();
         if (me.getAccessLevel() < Lookups.DEVELOPER) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied");
-        return users.findAllByOrderByUsername().stream().filter(User::isEnabled).map(Mapper::ref).toList();
+        Long organizationId = tenant.requireTenant().organizationId();
+        return organizationMembers.findByOrganizationIdAndActiveTrue(organizationId).stream()
+                .map(OrganizationMember::getUser).filter(User::isEnabled).map(Mapper::ref).toList();
     }
 
     @PostMapping
     public UserView create(@Valid @RequestBody UserForm f) {
-        access.requireAdmin(current.get());
+        access.requirePlatformAdmin(current.get());
         if (f.password() == null || f.password().length() < 6) throw bad("Password must be at least 6 characters");
         if (users.existsByUsername(f.username().trim())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Username already exists");
         validateProjectAssignments(f.projectAssignments());
@@ -100,6 +119,14 @@ public class UserController {
         apply(u, f);
         u.setPassword(encoder.encode(f.password()));
         User saved = users.save(u);
+        tenant.identity().filter(identity -> identity.organizationId() != null).ifPresent(identity -> {
+            OrganizationMember membership = new OrganizationMember();
+            membership.setOrganization(organizations.requireEnabledOrganization(identity.organizationId()));
+            membership.setUser(saved);
+            membership.setRole(OrganizationRole.MEMBER);
+            membership.setActive(true);
+            organizationMembers.save(membership);
+        });
         replaceProjectAssignments(saved, f.projectAssignments());
         return Mapper.user(saved);
     }
@@ -107,7 +134,7 @@ public class UserController {
     @PutMapping("/{id}")
     public UserView update(@PathVariable Long id, @Valid @RequestBody UserForm f) {
         User me = current.get();
-        access.requireAdmin(me);
+        access.requirePlatformAdmin(me);
         User u = users.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
         validateProjectAssignments(f.projectAssignments());
         if (!u.getUsername().equals(f.username().trim())) {
@@ -128,10 +155,12 @@ public class UserController {
 
     @GetMapping("/{id}/project-access")
     public List<ProjectAssignmentView> projectAccess(@PathVariable Long id) {
-        access.requireAdmin(current.get());
+        access.requirePlatformAdmin(current.get());
+        Long organizationId = tenant.requireTenant().organizationId();
         User user = users.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
         return projectUsers.findByUserId(user.getId()).stream()
+                .filter(pu -> pu.getProject().getOrganization().getId().equals(organizationId))
                 .map(pu -> new ProjectAssignmentView(pu.getProject().getId(), pu.getProject().getName(),
                         pu.getAccessLevel()))
                 .toList();
@@ -140,7 +169,7 @@ public class UserController {
     @DeleteMapping("/{id}")
     public void delete(@PathVariable Long id) {
         User me = current.get();
-        access.requireAdmin(me);
+        access.requirePlatformAdmin(me);
         if (me.getId().equals(id)) throw bad("You cannot delete your own account");
         User u = users.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
         savedFilters.deleteByUserId(id);
@@ -168,14 +197,16 @@ public class UserController {
                     || assignment.accessLevel() < Lookups.VIEWER
                     || assignment.accessLevel() >= Lookups.ADMINISTRATOR)
                 throw bad("Project access must be a non-administrator project role");
-            if (!projects.existsById(assignment.projectId()))
-                throw bad("Project " + assignment.projectId() + " does not exist");
+            access.projectOrThrow(assignment.projectId());
         }
     }
 
     private void replaceProjectAssignments(User user, List<ProjectAssignmentForm> assignments) {
         if (assignments == null) return;
-        projectUsers.deleteAll(projectUsers.findByUserId(user.getId()));
+        Long organizationId = tenant.requireTenant().organizationId();
+        projectUsers.deleteAll(projectUsers.findByUserId(user.getId()).stream()
+                .filter(membership -> membership.getProject().getOrganization().getId().equals(organizationId))
+                .toList());
         List<ProjectUser> memberships = new ArrayList<>();
         for (ProjectAssignmentForm assignment : assignments) {
             ProjectUser membership = new ProjectUser();

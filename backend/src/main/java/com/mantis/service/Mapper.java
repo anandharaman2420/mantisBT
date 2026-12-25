@@ -14,7 +14,8 @@ public final class Mapper {
 
     public static UserView user(User u) {
         return new UserView(u.getId(), u.getUsername(), u.getRealname(), u.getEmail(), u.getAccessLevel(),
-                u.isEnabled(), u.isProtectedUser(), u.getDateCreated(), u.getLastVisit(), u.isEmailEnabled());
+                u.isEnabled(), u.isProtectedUser(), u.getDateCreated(), u.getLastVisit(), u.isEmailEnabled(),
+                null, List.of());
     }
 
     public static ManagedUserView managedUser(User u, List<ProjectAssignmentView> assignments) {

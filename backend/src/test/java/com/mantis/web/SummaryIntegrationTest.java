@@ -61,6 +61,7 @@ class SummaryIntegrationTest {
     @Autowired UserRepository users;
     @Autowired ProjectRepository projects;
     @Autowired ProjectUserRepository projectUsers;
+    @Autowired com.mantis.repo.OrganizationMemberRepository organizationMembers;
     @Autowired CategoryRepository categories;
     @Autowired IssueRepository issues;
     @Autowired HistoryRepository history;
@@ -83,9 +84,9 @@ class SummaryIntegrationTest {
         Project p = projects.findAllByOrderByName().stream().filter(x -> "Sample Project".equals(x.getName())).findFirst().orElseThrow();
         projectId = p.getId();
         User dev = user("dev1", 55), rep1 = user("rep1", 25), rep2 = user("rep2", 25);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, dev, 55);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, rep1, 25);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, rep2, 25);
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, p, dev, 55);
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, p, rep1, 25);
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, p, rep2, 25);
         Category general = categories.findByProjectIdOrderByName(projectId).stream().filter(c -> "General".equals(c.getName())).findFirst().orElseThrow();
         Category billing = new Category();
         billing.setProject(p); billing.setName("Billing");

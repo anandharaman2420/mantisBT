@@ -3,13 +3,16 @@ package com.mantis.api;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mantis.domain.Category;
+import com.mantis.domain.Organization;
 import com.mantis.domain.Project;
 import com.mantis.domain.ProjectUser;
 import com.mantis.domain.User;
 import com.mantis.repo.CategoryRepository;
+import com.mantis.repo.OrganizationRepository;
 import com.mantis.repo.ProjectRepository;
 import com.mantis.repo.ProjectUserRepository;
 import com.mantis.repo.UserRepository;
+import com.mantis.service.OrganizationService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -55,8 +58,10 @@ class ApiCompatibilityIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired UserRepository users;
     @Autowired ProjectRepository projects;
+    @Autowired OrganizationRepository organizations;
     @Autowired CategoryRepository categories;
     @Autowired ProjectUserRepository members;
+    @Autowired com.mantis.repo.OrganizationMemberRepository organizationMembers;
     @Autowired PasswordEncoder encoder;
 
     String adminToken, reporterToken, reporter2Token, devToken, managerToken;
@@ -81,13 +86,13 @@ class ApiCompatibilityIntegrationTest {
         user("dev1", 55);
         user("manager1", 70);
         user("outsider1", 25);
-        com.mantis.test.ProjectAccessTestSupport.grant(members, sample,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, members, sample,
                 users.findByUsername("reporter1").orElseThrow(), 25);
-        com.mantis.test.ProjectAccessTestSupport.grant(members, sample,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, members, sample,
                 users.findByUsername("reporter2").orElseThrow(), 25);
-        com.mantis.test.ProjectAccessTestSupport.grant(members, sample,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, members, sample,
                 users.findByUsername("dev1").orElseThrow(), 55);
-        com.mantis.test.ProjectAccessTestSupport.grant(members, sample,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, members, sample,
                 users.findByUsername("manager1").orElseThrow(), 70);
         devUserId = users.findByUsername("dev1").orElseThrow().getId();
 
@@ -97,6 +102,7 @@ class ApiCompatibilityIntegrationTest {
         managerToken = login("manager1", "secret1");
 
         Project secret = new Project();
+        secret.setOrganization(organizations.findBySlug(OrganizationService.DEFAULT_SLUG).orElseThrow());
         secret.setName("Secret Project");
         secret.setViewState(50);
         secret.setDescription("private project");

@@ -225,6 +225,9 @@ public class DashboardService {
         Access a = require(me, dashboardId, false);
         Dashboard src = a.dashboard();
         Project target = targetProjectId == null ? src.getProject() : access.projectOrThrow(targetProjectId);
+        if (src.getProject().getOrganization() == null || target.getOrganization() == null
+                || !src.getProject().getOrganization().getId().equals(target.getOrganization().getId()))
+            throw notFound("Dashboard not found");
         int level = access.require(me, target, Lookups.VIEWER);
         requireAgileProject(target);
         Dashboard copy = new Dashboard();
@@ -289,6 +292,8 @@ public class DashboardService {
             if (f.userId() != null) {
                 target = users.findById(f.userId()).orElseThrow(() -> bad("User not found: " + f.userId()));
                 if (target.isEnabled() == false) throw bad("User is disabled: " + target.getUsername());
+                if (!access.isActiveOrganizationMember(target, d.getProject().getOrganization().getId()))
+                    throw bad("Share target is not an active member of this organization");
                 if (!seen.add("u:" + target.getId())) throw bad("Duplicate share for user " + target.getUsername());
             } else {
                 if (!seen.add("r:" + level)) throw bad("Duplicate role share for access level " + level);

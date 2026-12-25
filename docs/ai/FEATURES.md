@@ -2,13 +2,13 @@
 
 [Back to master skill](../../BUGTRACKER_AI_SKILL.md) · Related: [API.md](API.md) · [FRONTEND.md](FRONTEND.md) · [TESTING.md](TESTING.md) · [STATUS.md](STATUS.md)
 
-**Snapshot:** 2026-12-24, Phase 12 working tree (uncommitted) on top of branch `feature/phase-11-project-controls`, base revision `ecc0638`. Status labels are defined in the [master skill](../../BUGTRACKER_AI_SKILL.md#7-status-vocabulary-and-high-level-snapshot). "Tested" below means tested by the automated suites actually executed in Phase 12 (backend 165 tests on H2 + 6 real-PostgreSQL ITs on PostgreSQL 18.4; frontend 78 Node logic tests; Playwright Chromium 40 passed/5 skipped), unless explicitly noted as not run. Details/caveats in [TESTING.md](TESTING.md).
+**Snapshot:** 2026-12-25, Phase 13 Step 5 implementation in the uncommitted worktree on branch `feature/phase-11-project-controls`, starting HEAD `8a7a6a115ec34c170e4e7f63d8b65b0b8ee4ec7d`. Status labels are defined in the [master skill](../../BUGTRACKER_AI_SKILL.md#7-status-vocabulary-and-high-level-snapshot). Clean H2 verification passed 184/184, including 4 organization-management tests. PostgreSQL and frontend/browser evidence was not rerun for Step 5. Details/caveats in [TESTING.md](TESTING.md).
 
 ## 1. Core Issue Tracking
 
 | Capability | Backend evidence | Frontend evidence | Status |
 |---|---|---|---|
-| JWT login, `/auth/me`, preferences, change password, BCrypt + legacy MD5 upgrade | `AuthController`, `PasswordService`, `JwtService`, `JwtAuthFilter` | `login.component.ts`, `auth.service.ts`, `auth.guard.ts`, `auth.interceptor.ts` | `IMPLEMENTED_AND_TESTED` (backend auth/API tests + Playwright Chromium login/session/logout; MD5 upgrade not separately verified) |
+| JWT login, `/auth/me`, organization switch, preferences, change password, BCrypt + legacy MD5 upgrade | `AuthController`, `PasswordService`, `JwtService`, `JwtAuthFilter`, `TenantContext`; `OrganizationAuthenticationIntegrationTest` | `login.component.ts`, `auth.service.ts`, `auth.guard.ts`, `auth.interceptor.ts` (no organization UI) | `IMPLEMENTED_AND_TESTED` for backend JWT/context/switch behavior (11 focused tests + full H2 suite); frontend organization switching is not implemented; MD5 upgrade not separately verified |
 | Login brute-force throttle (per user+IP, escalating lock, address-wide/user-wide) | `LoginThrottle`, `LoginAttemptService`, config | login error handling | `IMPLEMENTED_AND_TESTED` (`LoginThrottleTest` 16 tests; in-memory only) |
 | Users/admin + project assignments + protected/protected admin rules | `UserController`, `AccessService`, `ProjectMethodologyIntegrationTest` | `users.component.ts`, shared bulk members | `IMPLEMENTED_AND_TESTED` (Playwright Chromium `users.spec.ts`: list/create/update/delete/validation/deactivate-reactivate/RBAC/self-protection; 5 unsupported-behavior checks skipped by design; Firefox/WebKit not reverified) |
 | Projects, categories, versions, members CRUD | `ProjectController`, `ProjectBulkController`, `ProjectBulkService` | `projects.component.ts`, bulk shared components | `IMPLEMENTED_AND_TESTED` (used throughout integration tests; bulk endpoints not directly covered → bulk row see below) |
@@ -78,7 +78,7 @@
 |---|---|---|
 | Mantis-compatible REST under `/api/rest/**` (issues search/get/create/patch/delete, notes, files, relationships, tags, monitors; projects/categories/versions/issues; users me/get) | `RestIssueController`, `RestProjectController`, `RestUserController`, `RestMapper`, `RestExceptionHandler`; `ApiCompatibilityIntegrationTest` (23 tests covering core REST + SOAP) | `IMPLEMENTED_AND_TESTED` for tested endpoints; full MantisBT parity `PARTIALLY_IMPLEMENTED` |
 | MantisConnect-style SOAP at `/api/soap` with credentials, supported subset (`mc_version`, `mc_login`, `mc_projects_get_user_accessible`, `mc_project_get_issues`, `mc_issue_get/add/update/delete`, `mc_issue_notes_get`, `mc_issue_note_add`), unsupported operations → fault; WSDL served | `SoapController`, `SoapAuthService`, `SoapMapper`, `SoapXml`, `mantisconnect.wsdl`; ApiCompatibility SOAP tests | `PARTIALLY_IMPLEMENTED` (subset of MantisConnect; supported operations tested) |
-| API tokens (create/list/revoke, raw shown once, hash stored, auth via Authorization header, disabled switch) | `ApiTokenService`, `ApiTokenController`, `ApiToken`, `JwtAuthFilter`; `ApiCompatibilityIntegrationTest`, `ApiDisabledIntegrationTest` | `IMPLEMENTED_AND_TESTED` |
+| API tokens (create/list/revoke, raw shown once, hash stored, organization-scoped auth via Authorization header, disabled switch) | `ApiTokenService`, `ApiTokenController`, `ApiToken`, `JwtAuthFilter`, `OrganizationAuthenticationIntegrationTest`; `ApiCompatibilityIntegrationTest`, `ApiDisabledIntegrationTest` | `IMPLEMENTED_AND_TESTED` on H2; validates active organization membership per use |
 | API feature switches REST/SOAP/token disabled → 404 / token rejected | `ApiProperties`, `@ConditionalOnProperty`, `ApiDisabledIntegrationTest` (3) | `IMPLEMENTED_AND_TESTED` |
 | API rate limit (per-instance sliding window on `/api/rest`, `/api/soap`, 120 rpm default, 429) | `ApiRequestFilter`, `ApiRateLimitIntegrationTest` (1) | `IMPLEMENTED_AND_TESTED` (in-memory/single instance) |
 | API request logging (method/path/status/duration; no bodies/credentials) | `ApiRequestFilter`, `API_LOGGING_ENABLED=false` default | `IMPLEMENTED_BUT_NOT_FULLY_VERIFIED` (no test observed) |
@@ -106,7 +106,7 @@ Access level values: viewer 10, reporter 25, updater 40, developer 55, manager 7
 
 | Action | Minimum / rule |
 |---|---|
-| View project/issue list/dashboard/reports | viewer in project; project invisible → 404; admin global |
+| View project/issue list/dashboard/reports | active organization member plus viewer/project role; OWNER/ADMIN get project access only in their active organization; cross-organization project/issue lookups on selected paths → 404; platform admin has no implicit tenant data access |
 | Create issue / copy issue into target project | reporter in project; create validates project, summary, description, category belongs/usable, handler can handle, enums valid, agile type allowed by methodology/edition; reporter cannot assign on create (test) |
 | Update issue | updater in project (normal edit); resolved/closed issues read-only except manager; updater cannot touch developer-only fields (test); reporter cannot update |
 | Change status/resolution/reopen | developer in project; workflow/assignment rules in `IssueService.applyWorkflow`; manager can override readonly; reporter cannot |
@@ -119,7 +119,11 @@ Access level values: viewer 10, reporter 25, updater 40, developer 55, manager 7
 | Custom dashboards | project must be Agile methodology; owner/edit/share rules; shared access level; default one per scope rules (tests) |
 | Excel import/export | manager/admin-style project role checks (source/test: templates/import/export permissions tested; basic vs agile sheets enforced) |
 | Agile issue creation | viewer cannot; reporter cannot update; anonymous cannot read; edition + methodology gates |
-| API tokens | owner can create/list/revoke own; admin can revoke others; enabled user only; disabled token auth rejects |
+| API tokens | JWT session in active organization can create/list own tokens; organization admin can revoke tokens in that organization; enabled user and current membership required for token use |
+| Active organization context | JWT tenant claim or single-active-membership compatibility is server-validated; switching requires active membership; client organization headers are ignored; missing tenant context is denied |
+| Tenant project/issue boundary (Step 3 selected paths) | OWNER/ADMIN project authority applies only within active organization; MEMBER follows project roles/inheritance; platform admin is separate and has no implicit tenant data access; selected cross-tenant project/issue lookups return 404 |
+| Remaining module tenant checks (Step 4, partial) | Agile enumeration/backlog references, dashboard share/copy, import/export filter/user/custom-field resolution, project bulk setup, bulk category selection and notification change labels validate tenant ownership in selected paths; dashboard positive/negative isolation case is tested; broader module-specific security coverage remains pending |
+| Organization APIs and membership (Step 5) | Tenant-scoped organization list/detail/create/update and member management; OWNER/ADMIN hierarchy and last-owner guard; platform-admin JWT endpoints expose organization metadata only; JWT-only REST selection and validated SOAP organization header; no Angular organization UI |
 
 > Where a cell says "per code/docs" without a named test, treat it as `IMPLEMENTED` not `IMPLEMENTED_AND_TESTED`. For exact exceptions inspect `AccessService`, `IssueService`, `IssueExtrasService`, and the named integration tests.
 

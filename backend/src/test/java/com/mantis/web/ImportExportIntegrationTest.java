@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mantis.domain.Lookups;
 import com.mantis.domain.User;
 import com.mantis.repo.UserRepository;
+import com.mantis.repo.OrganizationMemberRepository;
+import com.mantis.repo.OrganizationRepository;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -49,6 +51,8 @@ class ImportExportIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired UserRepository users;
+    @Autowired OrganizationRepository organizations;
+    @Autowired OrganizationMemberRepository organizationMembers;
     @Autowired PasswordEncoder encoder;
 
     String adminToken, viewerToken, outsiderToken;
@@ -71,7 +75,10 @@ class ImportExportIntegrationTest {
             u.setEmail(username + "@example.com");
             u.setPassword(encoder.encode("secret1"));
             u.setAccessLevel(level);
-            return users.save(u);
+            User saved = users.save(u);
+            com.mantis.test.ProjectAccessTestSupport.member(organizationMembers,
+                    organizations.findBySlug(com.mantis.service.OrganizationService.DEFAULT_SLUG).orElseThrow(), saved);
+            return saved;
         });
     }
 

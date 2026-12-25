@@ -58,6 +58,7 @@ class OverviewIntegrationTest {
     @Autowired UserRepository users;
     @Autowired ProjectRepository projects;
     @Autowired ProjectUserRepository projectUsers;
+    @Autowired com.mantis.repo.OrganizationMemberRepository organizationMembers;
     @Autowired IssueRepository issues;
     @Autowired VersionRepository versions;
     @Autowired MonitorRepository monitors;
@@ -72,9 +73,9 @@ class OverviewIntegrationTest {
         Project p = projects.findAllByOrderByName().stream().filter(x -> "Sample Project".equals(x.getName())).findFirst().orElseThrow();
         projectId = p.getId();
         User dev = user("dev1", 55), rep1 = user("rep1", 25), rep2 = user("rep2", 25);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, dev, 55);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, rep1, 25);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, rep2, 25);
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, p, dev, 55);
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, p, rep1, 25);
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, p, rep2, 25);
 
         version(p, "1.0", true, Instant.parse("2026-01-01T00:00:00Z"));
         version(p, "2.0", false, Instant.parse("2026-06-01T00:00:00Z"));

@@ -49,6 +49,7 @@ class SprintBacklogIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired ProjectRepository projects;
     @Autowired ProjectUserRepository projectUsers;
+    @Autowired com.mantis.repo.OrganizationMemberRepository organizationMembers;
     @Autowired UserRepository users;
     @Autowired PasswordEncoder encoder;
 
@@ -104,11 +105,11 @@ class SprintBacklogIntegrationTest {
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
         Long projectId = json.readTree(r.getResponse().getContentAsString()).get("id").asLong();
         Project project = projects.findById(projectId).orElseThrow();
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("sprint-dev").orElseThrow(), Lookups.DEVELOPER);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("sprint-rep").orElseThrow(), Lookups.REPORTER);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("sprint-viewer").orElseThrow(), Lookups.VIEWER);
         return projectId;
     }

@@ -29,13 +29,15 @@ public class AgileService {
     private final IssueRepository repo;
     private final ProjectRepository projects;
     private final EntitlementService entitlements;
+    private final AccessService access;
 
     public AgileService(IssueService issues, IssueRepository repo, ProjectRepository projects,
-                        EntitlementService entitlements) {
+                        EntitlementService entitlements, AccessService access) {
         this.issues = issues;
         this.repo = repo;
         this.projects = projects;
         this.entitlements = entitlements;
+        this.access = access;
     }
 
     private static ResponseStatusException bad(String m) {
@@ -52,8 +54,7 @@ public class AgileService {
     }
 
     private Project projectOrThrow(Long id) {
-        return projects.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found"));
+        return access.projectOrThrow(id);
     }
 
     // ------------------------------------------------------------------ create
@@ -98,7 +99,8 @@ public class AgileService {
         IssueService.Filter filter = new IssueService.Filter(projectId, null, null, null, null, null, null,
                 null, false, null, List.of(), type);
         Set<Long> agileProjects = projectId == null
-                ? projects.findAll().stream().filter(p -> p.getMethodology() != Lookups.METHOD_BASIC)
+                ? access.levels(me).keySet().stream().map(projects::findById).flatMap(Optional::stream)
+                    .filter(p -> p.getMethodology() != Lookups.METHOD_BASIC)
                     .map(Project::getId).collect(Collectors.toSet())
                 : Set.of(projectId);
         return issues.searchAll(me, filter, Sort.by(Sort.Direction.ASC, "id")).stream()

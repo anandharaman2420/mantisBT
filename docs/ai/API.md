@@ -2,13 +2,13 @@
 
 [Back to master skill](../../BUGTRACKER_AI_SKILL.md) · Related: [ARCHITECTURE.md](ARCHITECTURE.md) · [FEATURES.md](FEATURES.md) · [FRONTEND.md](FRONTEND.md)
 
-**Snapshot:** 2026-12-24, Phase 12 working tree (uncommitted) on top of branch `feature/phase-11-project-controls`, base revision `ecc0638`. Source of truth for payload shapes: `backend/src/main/java/com/mantis/dto/Dtos.java` (web API) and `backend/src/main/java/com/mantis/api/rest/RestDtos.java` (Mantis REST). Endpoint paths/methods below were extracted from controller annotations; query parameters are summarized rather than exhaustively enumerated. Live OpenAPI contract at `GET /v3/api-docs` (verified OpenAPI 3.0.1, 148 paths locally).
+**Snapshot:** 2026-12-25, Phase 13 Step 5 implementation in the uncommitted worktree on branch `feature/phase-11-project-controls`, starting HEAD `8a7a6a115ec34c170e4e7f63d8b65b0b8ee4ec7d`. Steps 4–5 add selected tenant ownership checks and organization/member/platform endpoints. Source of truth for payload shapes: `backend/src/main/java/com/mantis/dto/Dtos.java` (web API) and `backend/src/main/java/com/mantis/api/rest/RestDtos.java` (Mantis REST). Endpoint paths/methods below were extracted from controller annotations; query parameters are summarized rather than exhaustively enumerated. Live OpenAPI contract at `GET /v3/api-docs` (historical Phase 12 verification: OpenAPI 3.0.1, 148 paths).
 
 ## 1. Conventions
 
 | Aspect | Web API (`/api/**` except `/api/rest`, `/api/soap`) | Mantis REST (`/api/rest/**`) | SOAP (`/api/soap`) |
 |---|---|---|---|
-| Auth | `Authorization: Bearer <jwt>`; API tokens accepted when token auth enabled | JWT or API token (`Bearer <jwt/raw-token>`; raw token also accepted without Bearer) | Username/password in SOAP body per MantisConnect (`mc_login` etc.); endpoint itself permitAll |
+| Auth | `Authorization: Bearer <jwt>`; API tokens accepted when token auth enabled; tenant endpoints require a validated active organization | JWT or organization-scoped API token (`Bearer <jwt/raw-token>`; raw token also accepted without Bearer) | Username/password in SOAP body per MantisConnect; optional membership-validated `X-Organization-Id`, with safe single-active-org fallback |
 | Content | JSON (`application/json`), multipart for uploads; blob downloads | JSON snake_case; multipart upload | SOAP 1.1 XML |
 | Errors | `{"message":"..."}` (ApiExceptionHandler); validation joins `field: message`; integrity 409 generic; unexpected errors log server-side and return generic `500`; oversized upload returns `413` with safe message; production hides error details | `{"code":<status>,"message":"..."}` (RestExceptionHandler scoped to `com.mantis.api.rest`) | SOAP Fault (`SoapFault`) |
 | Unauthenticated | HTTP 401 (`HttpStatusEntryPoint`) | HTTP 401 | SOAP fault / auth failure |
@@ -26,7 +26,20 @@
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/auth/login` | Public login; `{username,password}` → `{token, user}`; throttled |
-| GET | `/api/auth/me` | Current user view |
+| GET | `/api/auth/me` | Current user view, active organization (if selected) and enabled memberships |
+| POST | `/api/auth/switch-organization` | JWT session only; `{organizationId}` → new `{token, organization, role}` after current active membership validation |
+| GET | `/api/organizations` | List the caller's enabled active organization memberships (id, name, slug, role) |
+| GET | `/api/organizations/{organizationId}` | Organization metadata for an active member; other organizations return 404 |
+| POST | `/api/organizations` | JWT only; `{name,slug?}` creates an organization and OWNER membership, returning a tenant JWT for the new organization |
+| PUT | `/api/organizations/{organizationId}` | Selected organization OWNER/ADMIN updates its name; slug is immutable |
+| GET | `/api/organizations/{organizationId}/members` | Selected organization OWNER/ADMIN lists minimal member identity/role/status fields |
+| POST | `/api/organizations/{organizationId}/members` | OWNER/ADMIN adds an existing user `{userId,role}`; ADMIN may grant MEMBER only; duplicate memberships return 409 |
+| PUT | `/api/organizations/{organizationId}/members/{memberId}/role` | OWNER/ADMIN role change under owner/admin hierarchy and last-active-OWNER protection |
+| PATCH | `/api/organizations/{organizationId}/members/{memberId}/active` | OWNER/ADMIN activate/deactivate; last active OWNER cannot be deactivated |
+| DELETE | `/api/organizations/{organizationId}/members/{memberId}` | OWNER/ADMIN remove member; last active OWNER cannot be removed |
+| GET | `/api/platform/organizations` | Platform-admin JWT only; lists organization metadata, without tenant project data |
+| GET | `/api/platform/organizations/{organizationId}` | Platform-admin JWT only; inspect organization metadata/status |
+| PATCH | `/api/platform/organizations/{organizationId}/enabled` | Platform-admin JWT only; `{enabled}` changes organization availability, not project-data access |
 | PUT | `/api/auth/preferences` | Update `emailEnabled` preference |
 | POST | `/api/auth/change-password` | Current + new password; throttled; min new length 6 |
 | GET | `/api/config` | Feature switches: `timeTracking`, `edition`, `features`, `methodologies` |
@@ -35,7 +48,9 @@
 | POST | `/api/tokens` | Create token `{name}` (201); response includes raw `token` once + `details` |
 | DELETE | `/api/tokens/{id}` | Revoke token (owner or admin; 204) |
 
-API token config: `app.api.token.enabled` (`API_TOKEN_ENABLED=true`). Tokens stored as SHA-256 hash; validation requires token enabled, user enabled; updates `date_last_used`.
+API token config: `app.api.token.enabled` (`API_TOKEN_ENABLED=true`). Tokens are stored as SHA-256 hashes and scoped to their persisted organization. Every use requires an enabled token/user/organization and a currently active membership in that organization. Creation, listing, and revocation require a JWT with active organization context; API-token credentials cannot create tokens. Tokens cannot switch or access another organization.
+
+JWTs continue to identify the global username and may include `organizationId`. The server validates that claim against the user's current active membership and enabled organization on every request. Legacy claimless JWTs resolve context only when there is exactly one active membership; multi-organization and no-membership sessions stay authenticated but cannot use tenant-scoped endpoints until switching to a valid organization. REST ignores `X-Organization-Id`; JWT switching remains the only REST tenant selector. API tokens remain pinned to their persisted organization and cannot use JWT-only switching or platform administration. Organization create/update/member APIs enforce membership and OWNER/ADMIN hierarchy. Platform organization operations require an explicit platform-admin JWT and expose metadata only, never tenant project data.
 
 ## 3. Projects, Configuration, Bulk Setup
 
@@ -254,6 +269,8 @@ Conditional on `app.api.rest.enabled` (`API_REST_ENABLED`). JSON field names are
 All operations reuse `IssueService`, `IssueExtrasService`, `AccessService`, etc., so visibility/workflow/history/notifications match the web UI. Existing `docs/API_COMPATIBILITY.md` contains examples, compatibility matrix, and Postman details; its test counts/schema guidance were updated in Phase 12 and REST/SOAP scope remains a subset.
 
 ## 8. SOAP (MantisConnect-style)
+
+Authenticated SOAP operations accept an optional HTTP `X-Organization-Id` header. When supplied, the organization must be enabled and the body-authenticated user must have active membership. Without the header, legacy single-active-organization resolution remains available; multi-organization users must select explicitly. The header cannot grant project access: project and issue operations continue through tenant-aware `AccessService`/`IssueService` checks. REST does not use this header.
 
 Conditional on `app.api.soap.enabled` (`API_SOAP_ENABLED`).
 

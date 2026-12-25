@@ -2,7 +2,7 @@
 
 [Back to master skill](../../BUGTRACKER_AI_SKILL.md) · Related: [STATUS.md](STATUS.md) · [FEATURES.md](FEATURES.md) · [API.md](API.md) · [FRONTEND.md](FRONTEND.md) · [PRODUCTION_RUNBOOK.md](../PRODUCTION_RUNBOOK.md)
 
-**Evidence snapshot:** 2026-12-24, Phase 12 working tree on top of branch `feature/phase-11-project-controls`, base revision `ecc0638` (`Update gitignore formatting`). Changes are uncommitted.  
+**Evidence snapshot:** 2026-12-25, Phase 13 Step 5 implementation in the uncommitted worktree on branch `feature/phase-11-project-controls`, starting HEAD `8a7a6a115ec34c170e4e7f63d8b65b0b8ee4ec7d`. Focused organization management tests passed 4/4; clean full H2 verification passed 184/184 across 27 classes. PostgreSQL/frontend/browser checks have not been run for Step 5.
 **Rule:** only checks actually executed are reported as passed. Unverified/blocked items are listed explicitly in §6.
 
 ## 1. Environment Observed
@@ -19,37 +19,42 @@
 
 ## 2. Backend Tests
 
-### 2.1 H2 / unit + Spring-context suite — PASSED
+### 2.1 H2 / unit + Spring-context suite — PASSED (Phase 13 Step 3 baseline)
 
-Commands (both executed successfully):
+Command executed for Step 2 (from repo root; exit 0):
 
 ```powershell
-cd backend
-mvn -q test
-mvn -B -ntp -Ppostgres-it verify   # runs this suite plus the Failsafe PostgreSQL ITs
+mvn -B -ntp -f backend/pom.xml test
 ```
 
-Result: **exit 0; 24 test classes, 165 tests, 0 failures, 0 errors, 0 skipped** on H2 in-memory PostgreSQL mode (`application-test.yml`; Flyway disabled, `ddl-auto=create-drop`).
+Result (executed 2026-12-25): **26 test classes, 179 tests, 0 failures, 0 errors, 0 skipped** on H2 in-memory PostgreSQL mode (`application-test.yml`; Flyway disabled, `ddl-auto=create-drop`). The suite includes the 11-test tenant authentication/security integration class. Tenant fixtures explicitly create active organization memberships; no production authorization fallback was added for test-only users.
+
+Step 5 focused command (executed 2026-12-25): `mvn -B -ntp -f backend/pom.xml -Dtest=OrganizationManagementIntegrationTest test` — **4 tests, 0 failures, 0 errors, 0 skipped**. Coverage includes organization creation/update and cross-org denial, membership role hierarchy and last-owner safeguards, platform metadata separation/API-token rejection, SOAP explicit multi-org selection, malformed-header rejection, safe single-membership fallback, and foreign project/issue rejection.
+
+Step 5 clean full regression command (executed 2026-12-25): `mvn -B -ntp -f backend/pom.xml clean test` — **27 test classes, 184 tests, 0 failures, 0 errors, 0 skipped**. These are H2 results; PostgreSQL, frontend and browser verification were not run for Step 5.
 
 | Test class | Tests |
 |---|---:|
 | `com.mantis.api.ApiCompatibilityIntegrationTest` | 23 |
 | `com.mantis.api.ApiDisabledIntegrationTest` | 3 |
 | `com.mantis.api.ApiRateLimitIntegrationTest` | 1 |
-| `com.mantis.config.CorrelationIdFilterTest` (new Phase 12) | 2 |
-| `com.mantis.config.StartupSecurityValidatorTest` (new Phase 12) | 4 |
+| `com.mantis.config.CorrelationIdFilterTest` | 2 |
+| `com.mantis.config.StartupSecurityValidatorTest` | 4 |
 | `com.mantis.security.LoginThrottleTest` | 16 |
+| `com.mantis.security.OrganizationAuthenticationIntegrationTest` (new Step 3) | 11 |
 | `com.mantis.service.EntitlementServiceTest` | 5 |
+| `com.mantis.service.OrganizationDomainIntegrationTest` (new Step 2) | 3 |
 | `com.mantis.service.ReleaseNotesTest` | 8 |
 | `com.mantis.service.StatusCategoryServiceTest` | 3 |
 | `com.mantis.service.SummaryReportTest` | 7 |
 | `com.mantis.web.AgileHierarchyIntegrationTest` | 13 |
 | `com.mantis.web.AgileReportIntegrationTest` | 2 |
 | `com.mantis.web.BoardIntegrationTest` | 3 |
-| `com.mantis.web.CustomDashboardIntegrationTest` | 4 |
+| `com.mantis.web.CustomDashboardIntegrationTest` | 5 |
 | `com.mantis.web.ImportExportIntegrationTest` | 4 |
 | `com.mantis.web.IssueFormIntegrationTest` | 20 |
 | `com.mantis.web.KanbanEntitlementIntegrationTest` | 1 |
+| `com.mantis.web.OrganizationManagementIntegrationTest` (new Step 5) | 4 |
 | `com.mantis.web.OverviewIntegrationTest` | 9 |
 | `com.mantis.web.ProjectFeaturesIntegrationTest` | 8 |
 | `com.mantis.web.ProjectMethodologyIntegrationTest` | 11 |
@@ -57,30 +62,37 @@ Result: **exit 0; 24 test classes, 165 tests, 0 failures, 0 errors, 0 skipped** 
 | `com.mantis.web.SprintBacklogIntegrationTest` | 4 |
 | `com.mantis.web.SprintEntitlementIntegrationTest` | 1 |
 | `com.mantis.web.SummaryIntegrationTest` | 8 |
-| **Total** | **165** |
+| **Total** | **184** |
 
-New Phase 12 coverage: `StartupSecurityValidatorTest` rejects weak/default/placeholder secrets and wildcard CORS while accepting strong production values and ignoring non-prod profiles; `CorrelationIdFilterTest` covers generation/passthrough and safe header handling.
+The current Step 5 run includes 5 tests in `CustomDashboardIntegrationTest` (one added tenant-isolation test) and 4 tests in `OrganizationManagementIntegrationTest`.
 
-### 2.2 Real PostgreSQL integration/upgrade suite — PASSED
+Focused tenant/security command also passed: `mvn -B -ntp -f backend/pom.xml -Dtest=OrganizationAuthenticationIntegrationTest test` — **11 tests, 0 failures/errors/skipped**. It covers successful/rejected switching, multiple organizations, forged claim/header, revoked membership, expired JWT, disabled user, cross-organization project/issue access, scoped API tokens, platform-admin isolation, OWNER/ADMIN authority boundaries and cross-organization project inheritance.
 
-Exact command (matches CI backend job):
+New Step 2 H2 coverage (`OrganizationDomainIntegrationTest`): seeded administrator has explicit `platform_admin=true`, default-org OWNER membership and sample project attached to the default org; project/tag/custom-field names can repeat across organizations but duplicate within the same organization is rejected at DB constraints; transitional `organizationForUser` resolves default-org membership → single active membership → default org, and legacy high `access_level` alone does not grant platform admin. Existing integration tests constructing root entities directly were updated to set the default organization.
+
+### 2.2 Real PostgreSQL integration/upgrade suite — PASSED (Phase 13 Step 2)
+
+Exact Step 2 command used (disposable databases; exit 0):
 
 ```powershell
-cd backend
-$env:PG_IT_URL='jdbc:postgresql://localhost:5432/mantis_it'
-$env:PG_IT_UPGRADE_URL='jdbc:postgresql://localhost:5432/mantis_it_upgrade'
+$env:PG_IT_URL='jdbc:postgresql://localhost:5432/mantis_pg_it'
+$env:PG_IT_UPGRADE_URL='jdbc:postgresql://localhost:5432/mantis_pg_upgrade_it'
 $env:PG_IT_USER='postgres'; $env:PG_IT_PASSWORD='root'
-mvn -B -ntp -Ppostgres-it verify
+mvn -B -ntp -f backend/pom.xml -Ppostgres-it '-Dtest=OrganizationDomainIntegrationTest' '-Dit.test=PostgresIntegrationIT,PostgresUpgradeIT' verify
 ```
 
-Result: **exit 0; BUILD SUCCESS; 165 Surefire unit/H2 tests + 6 Failsafe PostgreSQL ITs, all passed** against local **PostgreSQL 18.4** (disposable databases `mantis_it` and `mantis_it_upgrade`; the ITs clean only their configured databases).
+Result: **exit 0; BUILD SUCCESS; 3 `OrganizationDomainIntegrationTest` tests + 10 Failsafe PostgreSQL ITs (8 + 2), 0 failures/errors/skipped** against local **PostgreSQL 18.4** (disposable databases; dropped after verification). This is Phase 13 Step 2 evidence; PostgreSQL integration/upgrade tests were **not rerun for Step 3**. The ITs clean only their configured databases.
 
 | IT class | Tests | What passed |
 |---|---:|---|
-| `com.mantis.postgres.PostgresIntegrationIT` | 4 | Fresh database cleaned and migrated via Flyway V1–V3 + Hibernate `validate`; 32 application tables present; `/actuator/health` + `X-Correlation-Id` + OpenAPI; login/JWT/authenticated actuator metrics/projects; JPA persistence of issue, attachment `bytea`, Agile event, dashboard widget, import job; unique constraint + transaction rollback |
-| `com.mantis.postgres.PostgresUpgradeIT` | 2 | Legacy Phase 11 Hibernate schema fixture with Flyway V2 baseline/history and legacy rows (including attachment bytes, Agile/dashboard/import/custom-field/issue rows); startup applies V3 with `validate`; data/counts preserved and repositories read it back; second migrate is idempotent |
+| `com.mantis.postgres.PostgresIntegrationIT` | 8 | Fresh database cleaned and migrated via Flyway V1–V4 + Hibernate `ddl-auto=validate`; **34 `mantis_%` application tables**; default org (`slug=default`), explicit seeded `administrator` platform_admin=true and default-org OWNER membership; V4 constraints/FKs/indexes exist; per-org project/tag/custom-field uniqueness; membership role check and last-active-OWNER delete/demotion guard with multiple OWNERs allowed; JPA persistence of issue/attachment `bytea`/Agile event (with organization_id)/dashboard widget/import job; `/actuator/health` + correlation id + OpenAPI; login/JWT/authenticated metrics/projects; transaction rollback |
+| `com.mantis.postgres.PostgresUpgradeIT` | 2 | Legacy Phase 11 fixture schema with Flyway V2 baseline/history and legacy rows (`legacy_admin` 90, `regular_user` 25, built-in `administrator` 90, project/issue/attachment bytes/tag/news/filter/API token/custom field/agile event/dashboard/import rows); startup applies V4 with `validate`; default org/backfill assertions (all rows attached, `legacy_admin`+`administrator` OWNER, regular MEMBER, only built-in `administrator` platform_admin, legacy admin not auto platform admin), IDs/counts/content preserved, repositories read back; second migrate (Flyway rerun/idempotence) passes |
 
-### 2.3 Production-profile live verification (PostgreSQL 18.4) — PASSED
+Non-failing observations logged during the PostgreSQL run: Flyway emitted a warning that PostgreSQL 18.4 is newer than the tested/supported version; `PostgresUpgradeIT` logged `AuditBackfillRunner` warning `Phase 11 audit backfill could not run: Null value was assigned to a property [class com.mantis.domain.Project.viewState]...` for the legacy fixture's null `view_state` (tests passed; backfill handles/skips the row).
+
+### 2.3 Production-profile live verification (PostgreSQL 18.4, Phase 12 historical / pre-V4) — PASSED THEN, NOT RERUN FOR STEP 2
+
+- This section records Phase 12 verification at **V1–V3 (32 application tables)**. **V4 was not applied to the real `mantis` database and live prod-profile startup on V4 was not run.**
 
 - Unsafe/empty production environment: backend failed closed before becoming healthy (missing DB URL resulted in datasource startup failure; explicit weak/default/placeholder/wildcard rejection is covered by `StartupSecurityValidatorTest`).
 - Dedicated PostgreSQL role + strong DB password, JWT secret, admin password and explicit CORS:
@@ -89,13 +101,13 @@ Result: **exit 0; BUILD SUCCESS; 165 Surefire unit/H2 tests + 6 Failsafe Postgre
   - Restart with a different `ADMIN_PASSWORD`: original password still logged in, new password returned `401` (no reset of existing admin password).
 - Clone of the local pre-Phase-12 `mantis` database (baseline + V1 + V2; users 33, projects 1, bugs 35, notes 3, files 4): cloned to `mantis_phase12_upgrade`, started with `JPA_DDL_AUTO=validate`; Flyway applied V3 successfully, startup/login/issues API worked, and all counts remained identical (33 tables, 33 users, 1 project, 35 bugs, 3 notes, 4 files).
 
-### 2.4 Backup/restore live verification (PostgreSQL 18.4) — PASSED
+### 2.4 Backup/restore live verification (PostgreSQL 18.4, Phase 12 historical / pre-V4) — PASSED THEN, NOT RERUN FOR STEP 2
 
 - `scripts/backup-postgres.sh backend/target/phase12-backup` produced a custom-format dump (~2.65 MB) and `.sha256`.
 - `scripts/restore-postgres.sh <dump> mantis_restore_verify --yes` verified the checksum and restored into a fresh database.
 - Source vs restored database matched: 33 tables, 4 Flyway history rows, 33 users, 1 project, 35 issues, 3 notes, 4 attachments and 2,491,700 attachment bytes (`octet_length(sum(content))`).
 
-## 3. Frontend Tests, Build, and Browser Regression
+## 3. Frontend Tests, Build, and Browser Regression (Phase 12 evidence, not rerun for Step 3)
 
 | Check | Command | Result |
 |---|---|---|
@@ -123,7 +135,7 @@ Testing adjustments and caveats:
 
 | Job | Runs | Local equivalent verified? |
 |---|---|---|
-| `backend` | PostgreSQL 16 service; creates `mantis_it`/`mantis_it_upgrade`; JDK 17; `mvn -B -ntp -Ppostgres-it verify` | Commands verified locally with JDK 21 + PostgreSQL 18.4 (same 165 + 6 tests). GitHub Actions/PG16/JDK17 not executed. |
+| `backend` | PostgreSQL 16 service; creates `mantis_it`/`mantis_it_upgrade`; JDK 17; `mvn -B -ntp -Ppostgres-it verify` | Step 2 commands verified locally with JDK 21 + PostgreSQL 18.4 on disposable DBs (historical 168 H2 tests; 10 PG ITs [8 fresh + 2 upgrade], plus 3/3 domain test in combined run). Step 3 full H2 count is 179; GitHub Actions/PG16/JDK17 not executed. |
 | `frontend` | Node 20; `npm ci`; `npm test`; `npm run build` | `npm test` and `npm run build` verified locally (Node 22). |
 | `e2e` | PostgreSQL 16 service; backend jar + seeded data; creates `e2e_reporter`; Node 20; Chromium install; `npx playwright test --project=chromium`; uploads report/backend log on failure | Equivalent Chromium suite verified locally (40 passed/5 skipped) with Java 21 + PostgreSQL 18.4; GitHub job not executed. |
 | `importer` | Python 3.12; installs `pgserver psycopg2-binary pymysql`; `python -m unittest test_importer -v` | **Not run locally** (missing Python deps); not executed on GitHub Actions. |
@@ -135,20 +147,26 @@ Testing adjustments and caveats:
 
 | Item | Status | Evidence / caveat |
 |---|---|---|
-| Backend H2 suite (165 tests) | Tested-verified | Executed locally, fresh reports |
-| Real PostgreSQL Flyway fresh/upgrade ITs (6 tests) | Tested-verified | Executed locally on PostgreSQL 18.4 |
-| Prod profile fail-closed + strong startup + no admin reset | Tested-verified | Unit tests + live startup/restart; PostgreSQL 18.4 |
-| V3 upgrade of cloned pre-Phase-12 database | Tested-verified | Counts preserved; validate passed |
-| Backup/restore scripts incl. attachment bytes & checksum | Tested-verified | Live PostgreSQL 18.4 dump/restore into fresh DB |
-| Frontend logic tests (78) and production build | Tested-verified | Executed locally |
-| Playwright Chromium suite (40 passed, 5 intentional skips) | Tested-verified | Real backend jar + PostgreSQL 18.4; Angular dev server |
-| OpenAPI `/v3/api-docs`, Actuator health/info/metrics auth boundary, correlation header | Tested-verified | Live prod startup + ITs + unit test; `/actuator/info` and Swagger UI page not individually asserted |
+| Backend H2 suite (184 tests / 27 classes) | Tested-verified | Clean run executed 2026-12-25 locally; includes 11 tenant authentication/security tests, 3 organization domain tests, dashboard sharing isolation and 4 organization management tests |
+| Step 3 tenant context/JWT/API-token/project isolation tests | Tested-verified on H2 | `OrganizationAuthenticationIntegrationTest` 11/11; full H2 regression suite 179/179 |
+| Real PostgreSQL V1–V4 Flyway fresh/upgrade ITs (10 tests) | Tested-verified | Executed 2026-12-25 locally on disposable PostgreSQL 18.4 DBs; 8 fresh (34 tables, `validate`, V4 guards) + 2 legacy upgrade/backfill/idempotence |
+| Organization schema/domain foundation (Step 2) | Tested-verified (schema/domain only) | H2 domain tests + earlier real PG ITs; Step 3 did not rerun PostgreSQL |
+| Step 4 selected remaining-module tenant checks | Implemented-not-fully-verified | Clean H2 suite 184/184; only dashboard sharing has a new explicit cross-org test; broader module-specific tenant cases and PostgreSQL remain unverified |
+| Step 5 organization/member/platform APIs and client selection | Implemented-not-fully-verified | Focused suite 4/4 and clean H2 suite 184/184; PostgreSQL and frontend/browser verification were not run |
+| Full SaaS tenant isolation | Not implemented | Central foundation and selected Step 4 paths exist; organization UI and full module isolation coverage remain |
+| Phase 12 production profile fail-closed + strong startup + no admin reset | Tested-verified (Phase 12, V3-era) | Unit tests + live startup/restart on PostgreSQL 18.4; not rerun on V4 |
+| V3 upgrade of cloned pre-Phase-12 database | Tested-verified (Phase 12, V3-era) | Counts preserved; validate passed; V4 not applied to real DB |
+| Backup/restore scripts incl. attachment bytes & checksum | Tested-verified (Phase 12, V3-era) | Live PostgreSQL 18.4 dump/restore into fresh DB; not rerun after V4 |
+| Frontend logic tests (78) and production build | Tested-verified (Phase 12) | Executed previously; not rerun for Step 3 |
+| Playwright Chromium suite (40 passed, 5 intentional skips) | Tested-verified (Phase 12) | Real backend jar + PostgreSQL 18.4; Angular dev server; not rerun for Step 3 |
+| OpenAPI `/v3/api-docs`, Actuator health/info/metrics auth boundary, correlation header | Tested-verified | Live Phase 12 startup + ITs + unit tests; `/actuator/info` and Swagger UI page not individually asserted |
 | Generic 500 redaction / 413 handling | Implemented-not-fully-verified | Code/config exists; no dedicated test executed for the generic 500 body |
 | Dockerfiles, compose full stack, nginx proxy runtime | Implemented-not-fully-verified / blocked locally | Docker unavailable; CI job unexecuted |
 | GitHub Actions CI and release workflows | Implemented-not-fully-verified | YAML added/updated; not run on GitHub |
-| Importer PostgreSQL/MySQL tests | Not verified / blocked locally | Missing Python deps (`pgserver`, etc.); MySQL not in CI |
-| Playwright Firefox/WebKit final rerun | Not verified | Intermediate runs executed; final suite only Chromium |
+| Importer PostgreSQL/MySQL tests | Not verified / blocked locally | Missing Python deps (`pgserver`, etc.); MySQL not in CI; V4 org-column compatibility unverified |
+| Playwright Firefox/WebKit final rerun | Not verified | Intermediate runs executed; final Phase 12 suite only Chromium |
 | PostgreSQL 16 / JDK 17 / Node 20 exact runtime | Not verified locally | Local versions differ; CI configured for those versions |
+| V4 on real `mantis` DB / live prod / PG16 | Not verified | Only disposable local PostgreSQL 18.4 IT DBs exercised |
 | Real SMTP delivery, A/A+ accessibility audit, load/concurrency | Not verified | Out of scope / no test infrastructure |
 
 ## 6. Not Run in This Review (Do Not Treat as Verified)
@@ -164,30 +182,32 @@ Testing adjustments and caveats:
 | Bulk issue/project actions, move/copy, news, time tracking, notifications | Services/controllers exist | No dedicated test class observed | `IMPLEMENTED_BUT_NOT_FULLY_VERIFIED` |
 | Frontend broader pages/dashboards/import-export/time-report UI | `frontend/src/app/**` | Logic tests + build only for most pages; browser coverage is auth/responsive/users/projects smoke | `IMPLEMENTED_BUT_NOT_FULLY_VERIFIED` |
 | Java 17 runtime locally | `pom.xml` / CI | Local runtime Java 21; target 17; CI uses 17 but unexecuted | `NEEDS INVESTIGATION` |
+| V4 upgrade of real `mantis` / prod profile live startup | `application-prod.yml`, V4 migration | Only disposable PG18.4 IT DBs exercised; PG16/CI pending; legacy fixture logged non-failing `AuditBackfillRunner` null `view_state` warning | `IMPLEMENTED_BUT_NOT_FULLY_VERIFIED` |
+| Remaining all-module tenant scoping and organization UI | Later Phase 13 steps | Steps 3–5 provide central security, organization APIs and client selection; complete SaaS tenant isolation is not yet implemented | `PARTIALLY_IMPLEMENTED` |
+| Importer compatibility with V4 schema | `tools/import_mantis.py` | Not run or updated for NOT NULL `organization_id`; Python deps absent | `NEEDS INVESTIGATION` |
 
 ## 7. Commands Used for This Evidence
 
 ```powershell
-# Backend unit/H2
-cd backend
-mvn -B -ntp test
+# Current backend unit/H2 (executed 2026-12-25: 184 tests / 27 classes)
+mvn -B -ntp -f backend/pom.xml test
 
-# Backend unit + real PostgreSQL ITs
-$env:PG_IT_URL='jdbc:postgresql://localhost:5432/mantis_it'
-$env:PG_IT_UPGRADE_URL='jdbc:postgresql://localhost:5432/mantis_it_upgrade'
+# Step 2 domain tests + real PostgreSQL ITs on disposable DBs (executed 2026-12-25: 3 + 10 passed)
+$env:PG_IT_URL='jdbc:postgresql://localhost:5432/mantis_pg_it'
+$env:PG_IT_UPGRADE_URL='jdbc:postgresql://localhost:5432/mantis_pg_upgrade_it'
 $env:PG_IT_USER='postgres'; $env:PG_IT_PASSWORD='root'
-mvn -B -ntp -Ppostgres-it verify
+mvn -B -ntp -f backend/pom.xml -Ppostgres-it '-Dtest=OrganizationDomainIntegrationTest' '-Dit.test=PostgresIntegrationIT,PostgresUpgradeIT' verify
 
-# Backend jar
+# Backend jar (Phase 12)
 mvn -q -DskipTests package
 
-# Frontend
-cd ..\frontend
+# Frontend (Phase 12; not rerun for Step 3)
+cd frontend
 npm test
 npm run build
 npx playwright test --project=chromium
 
-# Backup/restore (Git Bash + PostgreSQL client tools on PATH)
+# Backup/restore (Phase 12; not rerun after V4)
 DB_NAME=mantis_phase12_upgrade scripts/backup-postgres.sh backend/target/phase12-backup
 scripts/restore-postgres.sh backend/target/phase12-backup/<dump-file> mantis_restore_verify --yes
 ```

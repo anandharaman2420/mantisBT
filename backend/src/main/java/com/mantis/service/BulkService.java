@@ -100,6 +100,10 @@ public class BulkService {
                 // the chosen category belongs to one project; other projects get the category with the same name
                 Issue i = issues.getVisible(me, id);
                 Category chosen = categories.findById(r.longValue()).orElseThrow(() -> bad("Category not found"));
+                if (chosen.getProject() == null || chosen.getProject().getOrganization() == null
+                        || i.getProject().getOrganization() == null
+                        || !chosen.getProject().getOrganization().getId().equals(i.getProject().getOrganization().getId()))
+                    throw bad("Category not found");
                 Category target = issues.categoryUsable(i.getProject(), chosen) ? chosen
                         : Optional.ofNullable(issues.categoryByName(i.getProject(), chosen.getName()))
                             .orElseThrow(() -> bad("Category \"" + chosen.getName() + "\" does not exist in project " + i.getProject().getName()));

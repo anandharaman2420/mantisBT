@@ -7,6 +7,7 @@ import com.mantis.dto.Dtos.*;
 import com.mantis.repo.TagRepository;
 import com.mantis.repo.UserRepository;
 import com.mantis.security.CurrentUser;
+import com.mantis.security.TenantContext;
 import com.mantis.service.IssueExtrasService;
 import com.mantis.service.IssueService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -42,11 +43,12 @@ public class RestIssueController {
     private final TagRepository tags;
     private final UserRepository users;
     private final ApiProperties api;
+    private final TenantContext tenant;
 
     public RestIssueController(IssueService issues, IssueExtrasService extras, CurrentUser current,
-                               TagRepository tags, UserRepository users, ApiProperties api) {
+                               TagRepository tags, UserRepository users, ApiProperties api, TenantContext tenant) {
         this.issues = issues; this.extras = extras; this.current = current; this.tags = tags;
-        this.users = users; this.api = api;
+        this.users = users; this.api = api; this.tenant = tenant;
     }
 
     private static ResponseStatusException bad(String m) {
@@ -224,7 +226,7 @@ public class RestIssueController {
         List<String> names = new ArrayList<>(view.tags());
         if (names.stream().noneMatch(n -> n.equalsIgnoreCase(name))) names.add(name);
         issues.update(me, id, RestMapper.tagsForm(names));
-        Tag tag = tags.findByNameIgnoreCase(name)
+        Tag tag = tags.findByNameIgnoreCaseAndOrganizationId(name, tenant.requireTenant().organizationId())
                 .orElseThrow(() -> notFound("Tag not found"));
         return RestMapper.tag(tag);
     }
@@ -232,9 +234,10 @@ public class RestIssueController {
     @DeleteMapping("/issues/{id}/tags/{tagId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void removeTag(@PathVariable Long id, @PathVariable Long tagId) {
-        Tag tag = tags.findById(tagId).orElseThrow(() -> notFound("Tag not found"));
         User me = current.get();
         IssueView view = issues.viewById(me, id);
+        Tag tag = tags.findByIdAndOrganizationId(tagId, tenant.requireTenant().organizationId())
+                .orElseThrow(() -> notFound("Tag not found"));
         List<String> names = view.tags().stream()
                 .filter(n -> !n.equalsIgnoreCase(tag.getName())).toList();
         issues.update(me, id, RestMapper.tagsForm(names));
@@ -276,7 +279,7 @@ public class RestIssueController {
     // ------------------------------------------------------------------ helpers
 
     private Map<String, TagDto> tagIndex() {
-        return tags.findAllByOrderByName().stream()
+        return tags.findByOrganizationIdOrderByName(tenant.requireTenant().organizationId()).stream()
                 .collect(Collectors.toMap(t -> t.getName().toLowerCase(), RestMapper::tag, (a, b) -> a));
     }
 }

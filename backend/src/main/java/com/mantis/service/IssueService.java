@@ -454,6 +454,8 @@ public class IssueService {
             if (f.duplicateId() != null) {
                 if (f.duplicateId() > 0) {
                     Issue dup = issues.findById(f.duplicateId()).orElseThrow(() -> bad("Duplicate issue not found"));
+                    if (!canSee(me, dup) || !sameOrganization(i.getProject(), dup.getProject()))
+                        throw bad("Duplicate issue not found");
                     if (dup.getId().equals(i.getId())) throw bad("An issue cannot be a duplicate of itself");
                 }
                 if (f.duplicateId() <= 0) {
@@ -494,6 +496,8 @@ public class IssueService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Issue is read-only (resolved/closed)");
         if (c.duplicateId() != null) {
             Issue dup = issues.findById(c.duplicateId()).orElseThrow(() -> bad("Duplicate issue not found"));
+            if (!canSee(me, dup) || !sameOrganization(i.getProject(), dup.getProject()))
+                throw bad("Duplicate issue not found");
             if (dup.getId().equals(i.getId())) throw bad("An issue cannot be a duplicate of itself");
             upd(me, i, "duplicate_id", i.getDuplicateId(), c.duplicateId(), i::setDuplicateId);
         }
@@ -796,6 +800,11 @@ public class IssueService {
         };
     }
 
+    private static boolean sameOrganization(Project first, Project second) {
+        return first.getOrganization() != null && second.getOrganization() != null
+                && first.getOrganization().getId().equals(second.getOrganization().getId());
+    }
+
     /** Type changes must not orphan children whose type is no longer permitted under the new parent type. */
     private void validateChildrenForType(Issue issue, int newType) {
         for (Issue child : issues.findByParentIssueIdOrderByIdAsc(issue.getId())) {
@@ -864,11 +873,16 @@ public class IssueService {
             if (!wanted.contains(t.getName())) { it.remove(); if (log) history.log(me, i, "", t.getName(), null, Lookups.H_TAG_DETACHED); }
         }
         Set<String> have = i.getTags().stream().map(t -> t.getName().toLowerCase()).collect(Collectors.toSet());
+        Organization organization = i.getProject().getOrganization();
         for (String n : wanted) {
             if (have.contains(n.toLowerCase())) continue;
             if (n.length() > 100) throw bad("Tag name too long");
-            Tag t = tags.findByNameIgnoreCase(n).orElseGet(() -> {
-                Tag nt = new Tag(); nt.setName(n); nt.setCreator(me); return tags.save(nt);
+            Tag t = tags.findByNameIgnoreCaseAndOrganizationId(n, organization.getId()).orElseGet(() -> {
+                Tag nt = new Tag();
+                nt.setOrganization(organization);
+                nt.setName(n);
+                nt.setCreator(me);
+                return tags.save(nt);
             });
             i.getTags().add(t);
             if (log) history.log(me, i, "", null, t.getName(), Lookups.H_TAG_ATTACHED);

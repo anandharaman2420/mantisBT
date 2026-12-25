@@ -4,14 +4,17 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mantis.domain.Issue;
 import com.mantis.domain.Lookups;
+import com.mantis.domain.Organization;
 import com.mantis.domain.Project;
 import com.mantis.domain.User;
 import com.mantis.repo.IssueRepository;
 import com.mantis.repo.KanbanWipLimitRepository;
+import com.mantis.repo.OrganizationRepository;
 import com.mantis.repo.ProjectRepository;
 import com.mantis.repo.ProjectUserRepository;
 import com.mantis.repo.UserRepository;
 import com.mantis.service.IssueAuditService;
+import com.mantis.service.OrganizationService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -58,7 +61,9 @@ class ProjectFeaturesIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired UserRepository users;
     @Autowired ProjectRepository projects;
+    @Autowired OrganizationRepository organizations;
     @Autowired ProjectUserRepository projectUsers;
+    @Autowired com.mantis.repo.OrganizationMemberRepository organizationMembers;
     @Autowired PasswordEncoder encoder;
     @Autowired IssueRepository issues;
     @Autowired KanbanWipLimitRepository wipLimits;
@@ -111,13 +116,13 @@ class ProjectFeaturesIntegrationTest {
     private Long publicProject(int methodology) throws Exception {
         Long projectId = createProject("P11 Public", methodology, Lookups.VS_PUBLIC);
         Project project = projects.findById(projectId).orElseThrow();
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("p11-mgr").orElseThrow(), Lookups.MANAGER);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("p11-dev").orElseThrow(), Lookups.DEVELOPER);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("p11-rep").orElseThrow(), Lookups.REPORTER);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, project,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, project,
                 users.findByUsername("p11-viewer").orElseThrow(), Lookups.VIEWER);
         return projectId;
     }
@@ -560,7 +565,9 @@ class ProjectFeaturesIntegrationTest {
                 .getResponse().getStatus()).isEqualTo(401);
 
         // inherited child-project membership can read aging; issue comes from the child project config
+        Organization org = organizations.findBySlug(OrganizationService.DEFAULT_SLUG).orElseThrow();
         Project child = new Project();
+        child.setOrganization(org);
         child.setName("Aging Child " + UUID.randomUUID());
         child.setMethodology(Lookups.METHOD_SCRUM);
         child.setViewState(Lookups.VS_PUBLIC);

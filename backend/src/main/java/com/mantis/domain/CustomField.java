@@ -4,7 +4,11 @@ import jakarta.persistence.*;
 import lombok.*;
 
 /** mantis_custom_field_table - definition of an admin-defined field */
-@Entity @Table(name = "mantis_custom_field_table")
+@Entity
+@Table(name = "mantis_custom_field_table",
+        uniqueConstraints = @UniqueConstraint(name = "uk_custom_field_org_name",
+                columnNames = {"organization_id", "name"}),
+        indexes = @Index(name = "idx_custom_field_organization", columnList = "organization_id"))
 @Getter @Setter @NoArgsConstructor
 public class CustomField {
     /** Mantis CUSTOM_FIELD_TYPE_* constants */
@@ -12,7 +16,11 @@ public class CustomField {
             MULTILIST = 7, DATE = 8, RADIO = 9, TEXTAREA = 10;
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
-    @Column(nullable = false, unique = true, length = 64) private String name;
+    @Column(nullable = false, length = 64) private String name;
+    @ManyToOne(optional = false, fetch = FetchType.LAZY)
+    @JoinColumn(name = "organization_id", nullable = false,
+            foreignKey = @ForeignKey(name = "fk_custom_field_organization"))
+    private Organization organization;
     /** Phase 11: human readable description shown in configuration and templates. */
     @Column(columnDefinition = "text") private String description = "";
     private int type = STRING;

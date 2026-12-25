@@ -4,12 +4,15 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mantis.domain.Category;
 import com.mantis.domain.Lookups;
+import com.mantis.domain.Organization;
 import com.mantis.domain.Project;
 import com.mantis.domain.User;
 import com.mantis.repo.CategoryRepository;
+import com.mantis.repo.OrganizationRepository;
 import com.mantis.repo.ProjectRepository;
 import com.mantis.repo.ProjectUserRepository;
 import com.mantis.repo.UserRepository;
+import com.mantis.service.OrganizationService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -53,7 +56,9 @@ class AgileHierarchyIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired UserRepository users;
     @Autowired ProjectRepository projects;
+    @Autowired OrganizationRepository organizations;
     @Autowired ProjectUserRepository projectUsers;
+    @Autowired com.mantis.repo.OrganizationMemberRepository organizationMembers;
     @Autowired CategoryRepository categories;
     @Autowired PasswordEncoder encoder;
 
@@ -76,9 +81,9 @@ class AgileHierarchyIntegrationTest {
                 .filter(x -> "General".equals(x.getName())).findFirst().orElseThrow();
         categoryId = c.getId();
 
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, user("agile-dev", 55), 55);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, user("agile-rep", 25), 25);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, p, user("agile-viewer", 10), 10);
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, p, user("agile-dev", 55), 55);
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, p, user("agile-rep", 25), 25);
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, p, user("agile-viewer", 10), 10);
         devToken = login("agile-dev");
         reporterToken = login("agile-rep");
         viewerToken = login("agile-viewer");
@@ -257,10 +262,11 @@ class AgileHierarchyIntegrationTest {
     @Test
     void parentMustBelongToTheSameProject() throws Exception {
         Project other = new Project();
+        other.setOrganization(organizations.findBySlug(OrganizationService.DEFAULT_SLUG).orElseThrow());
         other.setName("Agile Other " + UUID.randomUUID());
         other.setMethodology(Lookups.METHOD_SCRUM);
         projects.save(other);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, other,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, other,
                 users.findByUsername("agile-dev").orElseThrow(), Lookups.DEVELOPER);
         JsonNode otherEpic = json.readTree(mvc.perform(post("/api/agile/epics")
                 .header("Authorization", "Bearer " + devToken).contentType(MediaType.APPLICATION_JSON)
@@ -278,11 +284,12 @@ class AgileHierarchyIntegrationTest {
     void agileIssueCustomFieldsFollowIssueTypeRulesOnCreateAndUpdate() throws Exception {
         // Use an isolated project so the required Epic field cannot affect other tests sharing Sample Project.
         Project cfProject = new Project();
+        cfProject.setOrganization(organizations.findBySlug(OrganizationService.DEFAULT_SLUG).orElseThrow());
         cfProject.setName("Agile CF " + UUID.randomUUID().toString().substring(0, 8));
         cfProject.setMethodology(Lookups.METHOD_SCRUM);
         cfProject.setViewState(Lookups.VS_PUBLIC);
         projects.save(cfProject);
-        com.mantis.test.ProjectAccessTestSupport.grant(projectUsers, cfProject,
+        com.mantis.test.ProjectAccessTestSupport.grant(organizationMembers, projectUsers, cfProject,
                 users.findByUsername("agile-dev").orElseThrow(), Lookups.DEVELOPER);
         long cfProjectId = cfProject.getId();
 

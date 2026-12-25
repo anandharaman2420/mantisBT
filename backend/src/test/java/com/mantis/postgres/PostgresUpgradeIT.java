@@ -26,9 +26,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Upgrade test for a real "Phase 11" database that was created by Hibernate (full legacy tables,
  * Flyway history only at V1/V2) and already contains application data. Flyway then applies V3
- * additively and Hibernate starts in {@code ddl-auto=validate} mode against the upgraded schema.
- * The legacy rows (including attachment bytes, Agile events, dashboards and import jobs) must
- * remain untouched.
+ * and V4 additively and Hibernate starts in {@code ddl-auto=validate} mode against the upgraded
+ * schema. The legacy rows (including attachment bytes, Agile events, dashboards, import jobs,
+ * tags, news, saved filters, API tokens, custom fields and users) must remain untouched while
+ * V4 attaches every tenant root to the deterministic default organization and backfills
+ * memberships (legacy access_level >= 90 to OWNER, otherwise MEMBER; only the built-in
+ * {@code administrator} identity is explicitly marked as platform admin).
  */
 @SpringBootTest(properties = {
         "spring.jpa.hibernate.ddl-auto=validate",
@@ -40,6 +43,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 })
 class PostgresUpgradeIT {
     private static final String LEGACY_USER = "legacy_admin";
+    private static final String REGULAR_USER = "regular_user";
+    private static final String BUILTIN_ADMIN = "administrator";
+    private static final String LEGACY_TOKEN_HASH = "legacy-token-hash-phase11";
+    private static final String LEGACY_FIELD = "Legacy Field";
     private static final String LEGACY_PROJECT = "Legacy Project";
     private static final String LEGACY_SUMMARY = "Legacy issue before V3";
     private static final byte[] LEGACY_ATTACHMENT = new byte[]{9, 8, 7, 6, 5, -1};
@@ -60,10 +67,60 @@ class PostgresUpgradeIT {
     @Autowired ProjectRepository projects;
 
     @Test
-    void v3UpgradedLegacySchemaAndJpaReadsPreservedData() {
+    void v4UpgradedLegacySchemaBackfillsOrganizationsAndPreservesData() {
         assertThat(jdbc.queryForObject(
                 "select count(*) from flyway_schema_history where version = '3' and success = true", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version = '4' and success = true", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from mantis_organization_table where slug = 'default'", Integer.class)).isEqualTo(1);
+        Long defaultOrgId = jdbc.queryForObject(
+                "select id from mantis_organization_table where slug = 'default'", Long.class);
+        Long projectId = jdbc.queryForObject(
+                "select id from mantis_project_table where name = ?", Long.class, LEGACY_PROJECT);
         assertThat(projects.existsByName(LEGACY_PROJECT)).isTrue();
+        assertThat(jdbc.queryForObject("select organization_id from mantis_project_table where id = ?",
+                Long.class, projectId)).isEqualTo(defaultOrgId);
+        assertThat(jdbc.queryForObject("select organization_id from mantis_custom_field_table where name = ?",
+                Long.class, LEGACY_FIELD)).isEqualTo(defaultOrgId);
+        assertThat(jdbc.queryForObject("select organization_id from mantis_tag_table where name = 'Legacy Tag'",
+                Long.class)).isEqualTo(defaultOrgId);
+        assertThat(jdbc.queryForObject("select organization_id from mantis_news_table where headline = 'Legacy News'",
+                Long.class)).isEqualTo(defaultOrgId);
+        assertThat(jdbc.queryForObject("select organization_id from mantis_filters_table where name = 'Legacy Filter'",
+                Long.class)).isEqualTo(defaultOrgId);
+        assertThat(jdbc.queryForObject("select organization_id from mantis_user_api_token_table where token_hash = ?",
+                Long.class, LEGACY_TOKEN_HASH)).isEqualTo(defaultOrgId);
+        assertThat(jdbc.queryForObject(
+                "select organization_id from mantis_agile_issue_event_table where source = 'legacy-seed'",
+                Long.class)).isEqualTo(defaultOrgId);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from mantis_user_table u
+                where not exists (
+                    select 1 from mantis_organization_member_table m
+                    where m.organization_id = ? and m.user_id = u.id and m.active = true
+                )
+                """, Integer.class, defaultOrgId)).isZero();
+
+        Long legacyUserId = jdbc.queryForObject(
+                "select id from mantis_user_table where username = ?", Long.class, LEGACY_USER);
+        assertThat(membershipRole(defaultOrgId, legacyUserId)).isEqualTo("OWNER");
+        assertThat(jdbc.queryForObject(
+                "select access_level from mantis_user_table where id = ?", Integer.class, legacyUserId)).isEqualTo(90);
+        assertThat(jdbc.queryForObject(
+                "select platform_admin from mantis_user_table where id = ?", Boolean.class, legacyUserId)).isFalse();
+
+        Long regularUserId = jdbc.queryForObject(
+                "select id from mantis_user_table where username = ?", Long.class, REGULAR_USER);
+        assertThat(membershipRole(defaultOrgId, regularUserId)).isEqualTo("MEMBER");
+        assertThat(jdbc.queryForObject(
+                "select platform_admin from mantis_user_table where id = ?", Boolean.class, regularUserId)).isFalse();
+
+        Long builtinAdminId = jdbc.queryForObject(
+                "select id from mantis_user_table where username = ?", Long.class, BUILTIN_ADMIN);
+        assertThat(membershipRole(defaultOrgId, builtinAdminId)).isEqualTo("OWNER");
+        assertThat(jdbc.queryForObject(
+                "select platform_admin from mantis_user_table where id = ?", Boolean.class, builtinAdminId)).isTrue();
 
         Long issueId = jdbc.queryForObject(
                 "select id from mantis_bug_table where external_key = 'LEGACY-1'", Long.class);
@@ -85,14 +142,29 @@ class PostgresUpgradeIT {
                 Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from mantis_custom_field_string_table where value = 'legacy-value'",
                 Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from mantis_tag_table where name = 'Legacy Tag'",
+                Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from mantis_news_table where headline = 'Legacy News'",
+                Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from mantis_filters_table where name = 'Legacy Filter'",
+                Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from mantis_user_api_token_table where token_hash = ?",
+                Integer.class, LEGACY_TOKEN_HASH)).isEqualTo(1);
     }
 
     @Test
-    void v3IsIdempotentWhenFlywayRunsAgain() {
+    void v4IsIdempotentWhenFlywayRunsAgain() {
         Flyway flyway = PostgresTestSupport.flyway(
                 PostgresTestSupport.requiredJdbcUrl("PG_IT_UPGRADE_URL"), null);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         flyway.validate();
+    }
+
+    private String membershipRole(Long organizationId, Long userId) {
+        return jdbc.queryForObject("""
+                select role from mantis_organization_member_table
+                where organization_id = ? and user_id = ? and active = true
+                """, String.class, organizationId, userId);
     }
 
     private static void prepareLegacyDatabase(String url) {
@@ -123,20 +195,9 @@ class PostgresUpgradeIT {
     }
 
     private static void insertLegacyData(Connection connection) throws Exception {
-        long userId;
-        try (PreparedStatement ps = connection.prepareStatement("""
-                insert into mantis_user_table (username, realname, email, password, access_level, enabled, protected, date_created)
-                values (?,?,?,?,?,?,?,now()) returning id
-                """)) {
-            ps.setString(1, LEGACY_USER);
-            ps.setString(2, "Legacy Administrator");
-            ps.setString(3, "legacy@example.com");
-            ps.setString(4, "{noop}legacy-password-hash");
-            ps.setInt(5, 90);
-            ps.setBoolean(6, true);
-            ps.setBoolean(7, false);
-            try (ResultSet rs = ps.executeQuery()) { rs.next(); userId = rs.getLong(1); }
-        }
+        long userId = insertLegacyUser(connection, LEGACY_USER, 90);
+        insertLegacyUser(connection, REGULAR_USER, 25);
+        insertLegacyUser(connection, BUILTIN_ADMIN, 90);
         long projectId;
         try (PreparedStatement ps = connection.prepareStatement(
                 "insert into mantis_project_table (name, description, enabled, status, methodology, inherit_parent) values (?,?,?,?,?,?) returning id")) {
@@ -184,7 +245,7 @@ class PostgresUpgradeIT {
         try (PreparedStatement ps = connection.prepareStatement("""
                 insert into mantis_custom_field_table (name, type) values (?, ?) returning id
                 """)) {
-            ps.setString(1, "Legacy Field"); ps.setInt(2, 1);
+            ps.setString(1, LEGACY_FIELD); ps.setInt(2, 1);
             long fieldId;
             try (ResultSet rs = ps.executeQuery()) { rs.next(); fieldId = rs.getLong(1); }
             try (PreparedStatement val = connection.prepareStatement(
@@ -192,6 +253,35 @@ class PostgresUpgradeIT {
                 val.setLong(1, issueId); val.setLong(2, fieldId); val.setString(3, "legacy-value");
                 val.executeUpdate();
             }
+        }
+        try (PreparedStatement ps = connection.prepareStatement(
+                "insert into mantis_tag_table (name, description, user_id, date_created) values (?,?,?,now())")) {
+            ps.setString(1, "Legacy Tag"); ps.setString(2, "legacy tag"); ps.setLong(3, userId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = connection.prepareStatement("""
+                insert into mantis_news_table
+                  (announcement, view_state, date_posted, last_modified, poster_id, project_id, headline, body)
+                values (false, 10, now(), now(), ?, ?, ?, ?)
+                """)) {
+            ps.setLong(1, userId); ps.setLong(2, projectId); ps.setString(3, "Legacy News");
+            ps.setString(4, "legacy news body");
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = connection.prepareStatement("""
+                insert into mantis_filters_table (is_public, project_id, user_id, name, filter_string)
+                values (false, ?, ?, ?, ?)
+                """)) {
+            ps.setLong(1, projectId); ps.setLong(2, userId); ps.setString(3, "Legacy Filter");
+            ps.setString(4, "status=10");
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = connection.prepareStatement("""
+                insert into mantis_user_api_token_table (enabled, date_created, user_id, token_hash, name)
+                values (true, now(), ?, ?, ?)
+                """)) {
+            ps.setLong(1, userId); ps.setString(2, LEGACY_TOKEN_HASH); ps.setString(3, "legacy-token");
+            ps.executeUpdate();
         }
         try (PreparedStatement ps = connection.prepareStatement("""
                 insert into mantis_dashboard_table
@@ -212,6 +302,25 @@ class PostgresUpgradeIT {
             ps.setString(4, "CREATE"); ps.setString(5, "COMPLETED");
             ps.setInt(6, 1); ps.setInt(7, 1); ps.setInt(8, 0); ps.setInt(9, 0); ps.setInt(10, 0);
             ps.executeUpdate();
+        }
+    }
+
+    private static long insertLegacyUser(Connection connection, String username, int accessLevel) throws Exception {
+        try (PreparedStatement ps = connection.prepareStatement("""
+                insert into mantis_user_table (username, realname, email, password, access_level, enabled, protected, date_created)
+                values (?,?,?,?,?,?,?,now()) returning id
+                """)) {
+            ps.setString(1, username);
+            ps.setString(2, username + " realname");
+            ps.setString(3, username + "@example.com");
+            ps.setString(4, "{noop}legacy-password-hash");
+            ps.setInt(5, accessLevel);
+            ps.setBoolean(6, true);
+            ps.setBoolean(7, false);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
         }
     }
 

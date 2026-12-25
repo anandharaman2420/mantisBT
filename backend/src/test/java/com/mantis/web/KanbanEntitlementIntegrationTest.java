@@ -2,8 +2,11 @@ package com.mantis.web;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mantis.domain.Lookups;
+import com.mantis.domain.Organization;
 import com.mantis.domain.Project;
+import com.mantis.repo.OrganizationRepository;
 import com.mantis.repo.ProjectRepository;
+import com.mantis.service.OrganizationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -38,15 +41,19 @@ class KanbanEntitlementIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired ProjectRepository projects;
+    @Autowired OrganizationRepository organizations;
 
     @Test
     void advancedEditionRejectsKanbanBoardButAllowsScrumBoard() throws Exception {
+        Organization org = organizations.findBySlug(OrganizationService.DEFAULT_SLUG).orElseThrow();
         Project kanban = new Project();
+        kanban.setOrganization(org);
         kanban.setName("Legacy Kanban " + UUID.randomUUID());
         kanban.setMethodology(Lookups.METHOD_KANBAN);
         projects.save(kanban);
 
         Project scrum = new Project();
+        scrum.setOrganization(org);
         scrum.setName("Allowed Scrum " + UUID.randomUUID());
         scrum.setMethodology(Lookups.METHOD_SCRUM);
         projects.save(scrum);

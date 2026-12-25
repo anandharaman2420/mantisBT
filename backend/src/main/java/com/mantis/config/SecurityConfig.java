@@ -4,6 +4,7 @@ import com.mantis.repo.UserRepository;
 import com.mantis.security.JwtAuthFilter;
 import com.mantis.security.JwtService;
 import com.mantis.service.ApiTokenService;
+import com.mantis.service.OrganizationService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -29,8 +30,10 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain chain(HttpSecurity http, JwtService jwt, UserRepository users,
-                              ApiTokenService apiTokens, ApiProperties api) throws Exception {
-        JwtAuthFilter jwtFilter = new JwtAuthFilter(jwt, users, api.getToken().isEnabled() ? apiTokens : null);
+                              OrganizationService organizations, ApiTokenService apiTokens,
+                              ApiProperties api) throws Exception {
+        JwtAuthFilter jwtFilter = new JwtAuthFilter(jwt, users, organizations,
+                api.getToken().isEnabled() ? apiTokens : null);
         http.csrf(AbstractHttpConfigurer::disable)
             .cors(c -> {})
             // The API only returns JSON / XML / downloads, never pages: forbid framing and any active content.

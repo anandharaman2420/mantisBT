@@ -3,6 +3,7 @@ package com.mantis.security;
 import com.mantis.domain.User;
 import com.mantis.repo.UserRepository;
 import com.mantis.service.ApiTokenService;
+import com.mantis.service.OrganizationService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,12 +28,15 @@ import java.util.Optional;
 public class JwtAuthFilter extends OncePerRequestFilter {
     private final JwtService jwt;
     private final UserRepository users;
+    private final OrganizationService organizations;
     /** null when API token authentication is disabled. */
     private final ApiTokenService apiTokens;
 
-    public JwtAuthFilter(JwtService jwt, UserRepository users, ApiTokenService apiTokens) {
+    public JwtAuthFilter(JwtService jwt, UserRepository users, OrganizationService organizations,
+                         ApiTokenService apiTokens) {
         this.jwt = jwt;
         this.users = users;
+        this.organizations = organizations;
         this.apiTokens = apiTokens;
     }
 
@@ -54,17 +58,34 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     }
 
     private boolean authenticateJwt(String token) {
-        Optional<User> user = jwt.validate(token).flatMap(users::findByUsername).filter(User::isEnabled);
-        user.ifPresent(this::setAuthentication);
-        return user.isPresent();
+        Optional<JwtService.Identity> parsed = jwt.validateIdentity(token);
+        if (parsed.isEmpty()) return false;
+        JwtService.Identity jwtIdentity = parsed.get();
+        Optional<User> user = users.findByUsername(jwtIdentity.username()).filter(User::isEnabled);
+        if (user.isEmpty()) return false;
+
+        User account = user.get();
+        var membership = jwtIdentity.organizationId() == null
+                ? organizations.singleActiveMembership(account.getId())
+                : organizations.activeMembership(jwtIdentity.organizationId(), account.getId());
+        if (jwtIdentity.organizationId() != null && membership.isEmpty()) return false;
+        membership.ifPresent(member -> setAuthentication(account, member.getOrganization().getId(),
+                member.getRole(), AuthenticatedIdentity.Credential.JWT));
+        if (membership.isEmpty()) {
+            setAuthentication(account, null, null, AuthenticatedIdentity.Credential.JWT);
+        }
+        return true;
     }
 
     private void authenticateApiToken(String token) {
-        apiTokens.validate(token).ifPresent(this::setAuthentication);
+        apiTokens.validate(token).ifPresent(validated -> setAuthentication(validated.user(),
+                validated.organizationId(), validated.organizationRole(), AuthenticatedIdentity.Credential.API_TOKEN));
     }
 
-    private void setAuthentication(User user) {
+    private void setAuthentication(User user, Long organizationId, com.mantis.domain.OrganizationRole role,
+                                   AuthenticatedIdentity.Credential credential) {
         SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(user.getUsername(), null, List.of()));
+                new UsernamePasswordAuthenticationToken(new AuthenticatedIdentity(user.getUsername(), user.getId(),
+                        organizationId, role, credential), null, List.of()));
     }
 }

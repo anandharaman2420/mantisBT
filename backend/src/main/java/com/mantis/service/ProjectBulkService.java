@@ -29,13 +29,15 @@ public class ProjectBulkService {
     private final ProjectUserRepository members;
     private final UserRepository users;
     private final CustomFieldProjectRepository fieldLinks;
+    private final OrganizationMemberRepository organizationMembers;
     private final PasswordEncoder encoder;
 
     public ProjectBulkService(AccessService access, CategoryRepository categories, VersionRepository versions,
                               ProjectUserRepository members, UserRepository users, CustomFieldProjectRepository fieldLinks,
-                              PasswordEncoder encoder) {
+                              OrganizationMemberRepository organizationMembers, PasswordEncoder encoder) {
         this.access = access; this.categories = categories; this.versions = versions; this.members = members;
-        this.users = users; this.fieldLinks = fieldLinks; this.encoder = encoder;
+        this.users = users; this.fieldLinks = fieldLinks; this.organizationMembers = organizationMembers;
+        this.encoder = encoder;
     }
 
     private static ResponseStatusException bad(String m) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, m); }
@@ -56,7 +58,8 @@ public class ProjectBulkService {
         for (Project a : access.inheritedAncestors(p))
             categories.findByProjectIdOrderByName(a.getId()).forEach(c -> inherited.add(key(c.getName())));
         Map<String, User> byName = new HashMap<>();
-        users.findAll().forEach(u -> byName.put(key(u.getUsername()), u));
+        users.findAll().stream().filter(u -> access.isActiveOrganizationMember(u, p.getOrganization().getId()))
+                .forEach(u -> byName.put(key(u.getUsername()), u));
         Map<Long, Boolean> isDev = new HashMap<>();
 
         List<Category> fresh = new ArrayList<>();
@@ -138,6 +141,7 @@ public class ProjectBulkService {
         Map<String, User> byName = new HashMap<>();
         Map<String, List<User>> byEmail = new HashMap<>();
         for (User u : users.findAll()) {
+            if (!access.isActiveOrganizationMember(u, p.getOrganization().getId())) continue;
             byName.put(key(u.getUsername()), u);
             if (u.getEmail() != null && !u.getEmail().isBlank()) byEmail.computeIfAbsent(key(u.getEmail()), k -> new ArrayList<>()).add(u);
         }
@@ -168,15 +172,29 @@ public class ProjectBulkService {
                 if (ident.contains("@")) { skipped++; problem(problems, rowNo, ident, "unknown user - to create him give a username and an e-mail"); continue; }
                 if (email.isEmpty() || !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) { skipped++; problem(problems, rowNo, ident, "unknown user and no valid e-mail to create him"); continue; }
                 if (ident.length() > 191) { skipped++; problem(problems, rowNo, ident, "username too long"); continue; }
+                // A username owned by another tenant must not be treated as a missing account
+                // and recreated, nor disclosed as an existing foreign account.
+                if (users.findByUsername(ident).isPresent()) {
+                    skipped++; problem(problems, rowNo, ident, "user not available in this organization"); continue;
+                }
                 User n = new User();
                 n.setUsername(ident); n.setEmail(email); n.setRealname(r.realname() == null ? "" : r.realname().trim());
                 n.setPassword(passwordHash); n.setAccessLevel(Lookups.REPORTER);      // global level; the project role is set below
                 u = users.save(n);
+                OrganizationMember organizationMember = new OrganizationMember();
+                organizationMember.setOrganization(p.getOrganization());
+                organizationMember.setUser(u);
+                organizationMember.setRole(OrganizationRole.MEMBER);
+                organizationMember.setActive(true);
+                organizationMembers.save(organizationMember);
                 byName.put(key(ident), u);
             } else if (u == null) {
                 skipped++; problem(problems, rowNo, ident, "user not found"); continue;
             }
             if (!u.isEnabled()) { skipped++; problem(problems, rowNo, ident, "user is disabled"); continue; }
+            if (!access.isActiveOrganizationMember(u, p.getOrganization().getId())) {
+                skipped++; problem(problems, rowNo, ident, "user is not an active member of this organization"); continue;
+            }
             if (access.isAdmin(u)) { skipped++; problem(problems, rowNo, ident, "administrator - has access to every project anyway"); continue; }
             if (!done.add(u.getId())) { skipped++; problem(problems, rowNo, ident, "listed twice"); continue; }
 
@@ -207,6 +225,9 @@ public class ProjectBulkService {
         Project target = access.projectOrThrow(targetId);
         int myLevel = access.require(me, target, Lookups.MANAGER);
         Project source = access.projectOrThrow(req.sourceProjectId());
+        if (source.getOrganization() == null || target.getOrganization() == null
+                || !source.getOrganization().getId().equals(target.getOrganization().getId()))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Source project not found");
         if (source.getId().equals(target.getId())) throw bad("Source and target project are the same");
         int srcLevel = access.require(me, source, Lookups.VIEWER);
 
@@ -222,6 +243,10 @@ public class ProjectBulkService {
             Set<Long> have = members.findByProjectId(targetId).stream().map(m -> m.getUser().getId()).collect(Collectors.toSet());
             for (ProjectUser m : members.findByProjectId(source.getId())) {
                 if (have.contains(m.getUser().getId())) continue;
+                if (!access.isActiveOrganizationMember(m.getUser(), target.getOrganization().getId())) {
+                    problem(problems, 0, m.getUser().getUsername(), "not an active member of the target organization - not copied");
+                    continue;
+                }
                 if (m.getAccessLevel() > myLevel) { problem(problems, 0, m.getUser().getUsername(), "role higher than yours - not copied"); continue; }
                 ProjectUser n = new ProjectUser();
                 n.setProject(target); n.setUser(m.getUser()); n.setAccessLevel(m.getAccessLevel());

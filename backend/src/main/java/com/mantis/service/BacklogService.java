@@ -108,13 +108,15 @@ public class BacklogService {
                     new SprintSummaryRef(s.getId(), s.getName(), s.getStatus().name()));
         }
 
-        Set<Long> refIds = new HashSet<>();
+        Map<Long, Long> refProjects = new HashMap<>();
         for (Issue i : list) {
-            if (i.getParentIssue() != null) refIds.add(i.getParentIssue().getId());
-            if (i.getEpicId() != null) refIds.add(i.getEpicId());
+            if (i.getParentIssue() != null) refProjects.put(i.getParentIssue().getId(), i.getProject().getId());
+            if (i.getEpicId() != null) refProjects.put(i.getEpicId(), i.getProject().getId());
         }
-        Map<Long, String> summaryById = refIds.isEmpty() ? Map.of()
-                : issues.findAllById(refIds).stream()
+        Map<Long, String> summaryById = refProjects.isEmpty() ? Map.of()
+                : issues.findAllById(refProjects.keySet()).stream()
+                        .filter(ref -> ref.getProject() != null
+                                && ref.getProject().getId().equals(refProjects.get(ref.getId())))
                         .collect(Collectors.toMap(Issue::getId, Issue::getSummary));
 
         return list.stream().map(i -> {

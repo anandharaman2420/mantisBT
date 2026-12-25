@@ -4,9 +4,11 @@ import com.mantis.domain.*;
 import com.mantis.dto.Dtos.*;
 import com.mantis.repo.*;
 import com.mantis.security.CurrentUser;
+import com.mantis.security.TenantContext;
 import com.mantis.service.AccessService;
 import com.mantis.service.CustomFieldService;
 import com.mantis.service.IssueService;
+import com.mantis.service.OrganizationService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,11 +31,16 @@ public class CustomFieldController {
     private final CurrentUser current;
     private final AccessService access;
     private final CustomFieldService service;
+    private final OrganizationService organizations;
+    private final TenantContext tenant;
 
     public CustomFieldController(CustomFieldRepository fields, CustomFieldProjectRepository links,
                                  CustomFieldValueRepository values, CurrentUser current, AccessService access,
-                                 CustomFieldService service) {
+                                 CustomFieldService service, OrganizationService organizations,
+                                 TenantContext tenant) {
         this.fields = fields; this.links = links; this.values = values; this.current = current; this.access = access; this.service = service;
+        this.organizations = organizations;
+        this.tenant = tenant;
     }
 
     private ResponseStatusException bad(String m) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, m); }
@@ -42,13 +49,15 @@ public class CustomFieldController {
     @GetMapping("/custom-fields")
     public List<CustomFieldView> list() {
         User me = current.get();
-        if (me.getAccessLevel() < Lookups.DEVELOPER) {
+        if (me.getAccessLevel() < Lookups.DEVELOPER && !access.isAdmin(me)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied");
         }
+        Long organizationId = tenant.requireTenant().organizationId();
         Map<Long, List<Long>> fieldToProjects = links.findAll().stream()
+                .filter(link -> link.getProject().getOrganization().getId().equals(organizationId))
                 .collect(Collectors.groupingBy(l -> l.getField().getId(),
                         Collectors.mapping(l -> l.getProject().getId(), Collectors.toList())));
-        return fields.findAllByOrderByName().stream()
+        return fields.findByOrganizationIdOrderByName(organizationId).stream()
                 .map(f -> CustomFieldService.view(f, fieldToProjects.getOrDefault(f.getId(), List.of())))
                 .toList();
     }
@@ -56,8 +65,11 @@ public class CustomFieldController {
     @PostMapping("/custom-fields")
     public CustomFieldView create(@Valid @RequestBody CustomFieldForm f) {
         access.requireAdmin(current.get());
-        if (fields.existsByNameIgnoreCase(f.name().trim())) throw new ResponseStatusException(HttpStatus.CONFLICT, "A custom field with this name already exists");
+        Organization organization = organizations.requireEnabledOrganization(tenant.requireTenant().organizationId());
+        if (fields.existsByNameIgnoreCaseAndOrganizationId(f.name().trim(), organization.getId()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A custom field with this name already exists");
         CustomField c = new CustomField();
+        c.setOrganization(organization);
         apply(c, f);
         CustomField saved = fields.save(c);
         if (f.projectIds() != null && !f.projectIds().isEmpty()) {
@@ -70,8 +82,10 @@ public class CustomFieldController {
     @PutMapping("/custom-fields/{id}")
     public CustomFieldView update(@PathVariable Long id, @Valid @RequestBody CustomFieldForm f) {
         access.requireAdmin(current.get());
-        CustomField c = fields.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Custom field not found"));
-        if (!c.getName().equalsIgnoreCase(f.name().trim()) && fields.existsByNameIgnoreCase(f.name().trim()))
+        CustomField c = fields.findByIdAndOrganizationId(id, tenant.requireTenant().organizationId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Custom field not found"));
+        if (!c.getName().equalsIgnoreCase(f.name().trim())
+                && fields.existsByNameIgnoreCaseAndOrganizationId(f.name().trim(), c.getOrganization().getId()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A custom field with this name already exists");
         apply(c, f);
         if (f.projectIds() != null) {
@@ -106,7 +120,8 @@ public class CustomFieldController {
     @DeleteMapping("/custom-fields/{id}")
     public void delete(@PathVariable Long id) {
         access.requireAdmin(current.get());
-        CustomField c = fields.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Custom field not found"));
+        CustomField c = fields.findByIdAndOrganizationId(id, tenant.requireTenant().organizationId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Custom field not found"));
         values.deleteByFieldId(id);
         links.deleteByFieldId(id);
         fields.delete(c);
@@ -154,14 +169,16 @@ public class CustomFieldController {
         Project p = access.projectOrThrow(pid);
         access.require(current.get(), p, Lookups.MANAGER);
         Set<Long> used = links.findByProjectIdOrderBySequenceAscIdAsc(pid).stream().map(l -> l.getField().getId()).collect(Collectors.toSet());
-        return fields.findAllByOrderByName().stream().filter(f -> !used.contains(f.getId())).map(CustomFieldService::view).toList();
+        return fields.findByOrganizationIdOrderByName(tenant.requireTenant().organizationId()).stream()
+                .filter(f -> !used.contains(f.getId())).map(CustomFieldService::view).toList();
     }
 
     @PutMapping("/projects/{pid}/custom-field-links")
     public void link(@PathVariable Long pid, @Valid @RequestBody FieldLinkForm f) {
         Project p = access.projectOrThrow(pid);
         access.require(current.get(), p, Lookups.MANAGER);
-        CustomField field = fields.findById(f.fieldId()).orElseThrow(() -> bad("Custom field not found"));
+        CustomField field = fields.findByIdAndOrganizationId(f.fieldId(), tenant.requireTenant().organizationId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Custom field not found"));
         CustomFieldProject l = links.findByFieldIdAndProjectId(field.getId(), pid).orElseGet(() -> {
             CustomFieldProject n = new CustomFieldProject(); n.setField(field); n.setProject(p); return n;
         });

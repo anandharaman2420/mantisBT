@@ -2,29 +2,31 @@
 
 **Repository:** `D:\Anand\bugTracker\mantisBT-phase2-repo\repo`  
 **Audience:** Future AI coding agents and developers working in this repository.  
-**Documentation snapshot date:** 2026-12-24 (after Phase 12 implementation and verification)  
-**Inspected revision:** branch `feature/phase-11-project-controls`, base HEAD `ecc0638` (`Update gitignore formatting`), tracking `origin/feature/phase-11-project-controls`. Phase 12 changes are in the **uncommitted working tree**.
+**Documentation snapshot date:** 2026-12-25 (Phase 13 Step 5 implementation; H2 verified, broader tenant coverage partial)
+**Inspected revision:** branch `feature/phase-11-project-controls`, starting HEAD `8a7a6a115ec34c170e4e7f63d8b65b0b8ee4ec7d` (`feat(phase-12): complete production readiness and reliability`), tracking `origin/feature/phase-11-project-controls`. Phase 13 Steps 2–5 changes are in the **uncommitted working tree**; Step 5 is implemented with partial verification and Phase 13 is not complete.
 
 > **Purpose of this file:** a single, evidence-based entry point for understanding the whole application before changing it. Read this file first, then the linked deep-dive documents under [`docs/ai/`](docs/ai/).
 >
-> **Phase 12 update:** production configuration/migrations/observability/Docker/CI/backup scripts were implemented and documented in this working tree. All changes remain **uncommitted** for user review. Pre-existing untracked backup files `frontend/package-lock.json.backup` and `frontend/package.json.backup` were preserved untouched.
+> **Phase 13 update:** Step 2 added additive Flyway V4 plus organization/membership entities, explicit `platform_admin`, per-organization ownership of tenant roots, default-organization backfill and per-organization name uniqueness (H2 + disposable PostgreSQL 18.4 verified). Step 3 adds validated request identity, JWT organization switching/revalidation, organization-scoped API tokens and tenant-aware project/issue access. Step 4 adds service-side checks in selected Agile, dashboard, import/export, project bulk, bulk category and notification paths. Step 5 adds organization/member APIs, platform organization metadata administration, JWT-only REST selection via the existing switch endpoint, and membership-validated SOAP `X-Organization-Id`. Focused management tests passed 4/4 and clean H2 suite passed 184/184 across 27 classes. Full module-specific tenant test coverage remains incomplete. This is **not full SaaS tenant isolation**: organization UI remains. PostgreSQL was not rerun for Steps 3–5. All changes remain **uncommitted**. Pre-existing untracked frontend backup files were preserved.
 
 ---
 
 ## 1. The Rules Every AI Agent Must Follow First
 
 1. **Verify against source, tests, and executed evidence — not stale prose.** `docs/PHASE3_PLAN.md` is retained as a historical proposal (marked at top); `docs/api-compatibility-analysis.md` is a historical pre-implementation analysis; some historical claims in `tools/IMPORT.md` were not rerun. Current source/config/migrations/tests and [`docs/ai/TESTING.md`](docs/ai/TESTING.md) are authoritative.
-2. **Never claim a test/check passed unless it was actually executed or current evidence is recorded.** Phase 12 evidence (2026-12-24):
-   - Backend unit/Spring-context suite: `cd backend && mvn -B -ntp test` exited **0**; fresh reports show **24 test classes, 165 tests, 0 failures, 0 errors, 0 skipped** on H2 in-memory PostgreSQL mode (`application-test.yml`, Flyway disabled, `ddl-auto=create-drop`).
-   - Backend real PostgreSQL suite: `mvn -B -ntp -Ppostgres-it verify` exited **0**, **165 unit tests + 6 Failsafe PostgreSQL ITs** passed against local **PostgreSQL 18.4** (fresh Flyway V1–V3 + validate suite 4 tests; legacy Phase 11 upgrade suite 2 tests). Live production-profile startup, upgrade of a cloned pre-Phase-12 database, and backup/restore into a fresh database were also executed against PostgreSQL 18.4.
-   - Frontend: `npm test` passed **78 tests** across 9 `*.logic.test.ts` files; `npm run build` succeeded; `npx playwright test --project=chromium` passed **40 tests, 5 intentionally skipped, 0 failed** against the packaged backend + PostgreSQL 18.4 + Angular dev server.
-   - **Not verified locally:** Docker builds/compose runtime/nginx container proxy (Docker not installed); GitHub Actions workflow execution; importer Python tests (`pgserver`/`psycopg2`/`pymysql` not installed locally) and MySQL importer tests (no `mysqld`); final Playwright Firefox/WebKit rerun (only Chromium was rerun after the last fix); PostgreSQL 16/JDK 17/Node 20 exact runtimes (local was PostgreSQL 18.4/Java 21/Node 22; CI configures PG16/JDK17/Node20). Do not describe these as verified.
-3. **Distinguish H2 from PostgreSQL.** Backend unit/Spring-context tests use H2 (`MODE=PostgreSQL`), `ddl-auto=create-drop`, Flyway off. Development runtime (`application.yml`) uses Flyway V1–V3 plus `ddl-auto=update`; production (`application-prod.yml`) forces Flyway enabled + `ddl-auto=validate` + `sample-data=false` and requires explicit secrets. Only the `postgres-it` Maven profile/Failsafe ITs and live checks exercised real PostgreSQL.
-4. **Preserve authorization and visibility invariants.** Project access is membership-based; public visibility flags do not grant project access. Private issues return 404 to users who cannot see them. Do not bypass `AccessService`, `IssueService`, or entitlement checks.
+2. **Never claim a test/check passed unless it was actually executed or current evidence is recorded.** Phase 13 evidence (2026-12-25):
+   - Step 5 focused test: `mvn -B -ntp -f backend/pom.xml -Dtest=OrganizationManagementIntegrationTest test` exited **0**, 4/4. Clean full H2 regression: `mvn -B -ntp -f backend/pom.xml clean test` exited **0**, **27 test classes, 184 tests, 0 failures, 0 errors, 0 skipped**. The full suite includes organization/member/platform management, REST tenant context compatibility and SOAP selection tests. PostgreSQL, frontend and Playwright checks were not run for Step 5.
+   - Backend unit/Spring-context suite: `mvn -B -ntp -f backend/pom.xml test` exited **0**; **26 test classes, 179 tests, 0 failures, 0 errors, 0 skipped** on H2 in-memory PostgreSQL mode (`application-test.yml`, Flyway disabled, `ddl-auto=create-drop`), including 3 organization-domain tests and 11 tenant authentication/security tests.
+   - Focused tenant suite: `mvn -B -ntp -f backend/pom.xml -Dtest=OrganizationAuthenticationIntegrationTest test` exited **0**, 11/11; covers switching, forged/expired/revoked context, token scope, platform-admin separation, OWNER/ADMIN authority boundaries and selected tenant isolation. Step 3 PostgreSQL tests were **not run**.
+   - Backend real PostgreSQL suite: `mvn -B -ntp -f backend/pom.xml -Ppostgres-it ... verify` passed **10 Failsafe PostgreSQL ITs** against local **PostgreSQL 18.4** (disposable databases): `PostgresIntegrationIT` **8/8** (fresh Flyway V1–V4 + Hibernate `ddl-auto=validate`, 34 `mantis_%` tables, V4 constraints/indexes/role check/last-owner guard/default org/admin OWNER/platform_admin, per-org uniqueness, JPA persistence) and `PostgresUpgradeIT` **2/2** (legacy fixture + V4 backfill/preserve data/idempotence). Also 3/3 `OrganizationDomainIntegrationTest` passed in that run.
+   - Phase 12 evidence (2026-12-24, retained as historical): live production-profile startup, cloned pre-Phase-12 `mantis` DB upgrade (V3, 32 app tables) and backup/restore were executed on PostgreSQL 18.4; V4 was **not** applied to the real `mantis` database or verified by live prod startup. Frontend `npm test` (78) / `npm run build` and Playwright Chromium (40 passed, 5 skipped) were not rerun for Step 3.
+   - **Not verified locally:** Docker builds/compose runtime/nginx container proxy (Docker not installed); GitHub Actions workflow execution; importer Python tests (`pgserver`/`psycopg2`/`pymysql` not installed locally) and MySQL importer tests (no `mysqld`); final Playwright Firefox/WebKit rerun (only Chromium was rerun after the last Phase 12 fix); PostgreSQL 16/JDK 17/Node 20 exact runtimes (local was PostgreSQL 18.4/Java 21/Node 22; CI configures PG16/JDK17/Node20). Do not describe these as verified.
+3. **Distinguish H2 from PostgreSQL.** Backend unit/Spring-context tests use H2 (`MODE=PostgreSQL`), `ddl-auto=create-drop`, Flyway off. Development runtime (`application.yml`) uses Flyway V1–V4 plus `ddl-auto=update`; production (`application-prod.yml`) forces Flyway enabled + `ddl-auto=validate` + `sample-data=false` and requires explicit secrets. Only the `postgres-it` Maven profile/Failsafe ITs and live checks exercised real PostgreSQL.
+4. **Preserve authorization and visibility invariants.** Project access is membership-based; public visibility flags do not grant project access. Private issues return 404 to users who cannot see them. Do not bypass `AccessService`, `IssueService`, or entitlement checks. Step 3 stores validated tenant identity in the request's Spring Security principal; organization claims and API-token scopes are revalidated against active membership. OWNER/ADMIN access stays within the active organization; MEMBER uses project roles; platform administration does not imply project access. `OrganizationService.organizationForUser` is a legacy data-assignment fallback, never an authorization decision. Full tenant scoping is not complete.
 5. **Reuse existing services.** Controllers, REST/SOAP translators, bulk actions, imports, and dashboards must go through existing service-layer permission/workflow/history logic; do not duplicate business rules.
 6. **Do not perform unrequested refactors, schema changes, business-rule changes, dependency upgrades, or renames.** Preserve issue status IDs, Agile calculations/sprints/Scrum/Kanban behavior, and project permissions.
 7. **Preserve existing user work.** Check `git status` before editing; keep pre-existing untracked files untouched. Do not revert unrelated tracked changes. Do not commit unless explicitly asked.
-8. **Keep schema/entity/migration/docs synchronized.** If a future task changes a table/column, update the JPA entity and add a new Flyway migration (never edit applied V1/V2/V3); keep `V3` additive and verify with `-Ppostgres-it`.
+8. **Keep schema/entity/migration/docs synchronized.** If a future task changes a table/column, update the JPA entity and add a new Flyway migration (never edit applied V1/V2/V3/V4); keep V4 additive/guarded and verify with `-Ppostgres-it`. V1–V3 checksums have not changed (`V1` `6E0570F7…527B`, `V2` `4E455996…502B`, `V3` `EF4908D0…20A`).
 9. **Update this documentation when behavior changes.** At minimum update the affected file in `docs/ai/` and any affected status label/evidence in features/status/testing docs. Do not leave stale prose contradicting code.
 10. **Use the required status vocabulary only with evidence.** See §7.
 
@@ -45,7 +47,7 @@ A Java/Spring Boot + Angular + PostgreSQL port/reimplementation of MantisBT core
 | API docs/observability | OpenAPI at `/v3/api-docs`, Swagger UI under `/swagger-ui/**`; Actuator `/actuator/health` (+ liveness/readiness probes), `/actuator/info` public, `/actuator/metrics` authenticated; `X-Correlation-Id` on every response + MDC logging |
 
 **Repository layout (top level):**
-- `backend/` — Spring Boot app, Flyway migrations (`db/migration/V1,V2,V3` + `beforeMigrate.sql`), H2 tests, `postgres-it` Failsafe ITs, `Dockerfile`, `.dockerignore`
+- `backend/` — Spring Boot app, Flyway migrations (`db/migration/V1,V2,V3,V4` + `beforeMigrate.sql`), H2 tests, `postgres-it` Failsafe ITs, `Dockerfile`, `.dockerignore`
 - `frontend/` — Angular app, Node logic tests, Playwright specs/config (`webServer` + scripts), `Dockerfile`, `nginx.conf`, `.dockerignore`
 - `docs/` — `PRODUCTION_RUNBOOK.md`, generated/updated docs under `docs/ai/`, historical docs, Postman collection, bulk templates
 - `tools/` — MantisBT data importer (`import_mantis.py`), `IMPORT.md`, Python tests
@@ -83,26 +85,29 @@ docker compose up -d --build
 ```
 Startup refuses weak/default/placeholder secrets, requires minimum lengths (JWT >= 32, DB/admin passwords >= 12), rejects wildcard/empty CORS, forces `ddl-auto=validate`, disables sample data. Administrator is seeded only when the user table is empty; restarts never reset its password. Full details and backup/upgrade/release steps: [`docs/PRODUCTION_RUNBOOK.md`](docs/PRODUCTION_RUNBOOK.md).
 
-### Tests / build (verified in Phase 12 unless noted)
+### Tests / build (Phase 13 Step 5 and prior PostgreSQL/Phase 12 evidence)
 ```powershell
 cd backend
-mvn -B -ntp test                     # 165 tests / 24 classes on H2
+mvn -B -ntp -f backend/pom.xml clean test # Step 5: 184 tests / 27 classes on H2
+mvn -B -ntp -f backend/pom.xml -Dtest=OrganizationAuthenticationIntegrationTest test # 11 focused tests
 
 # Real PostgreSQL ITs (disposable databases + env; see TESTING.md)
-$env:PG_IT_URL='jdbc:postgresql://localhost:5432/mantis_it'
-$env:PG_IT_UPGRADE_URL='jdbc:postgresql://localhost:5432/mantis_it_upgrade'
+$env:PG_IT_URL='jdbc:postgresql://localhost:5432/mantis_pg_it'
+$env:PG_IT_UPGRADE_URL='jdbc:postgresql://localhost:5432/mantis_pg_upgrade_it'
 $env:PG_IT_USER='postgres'; $env:PG_IT_PASSWORD='<password>'
-mvn -B -ntp -Ppostgres-it verify     # 165 unit + 6 real-PostgreSQL ITs
+mvn -B -ntp -f backend/pom.xml -Ppostgres-it '-Dtest=OrganizationDomainIntegrationTest' '-Dit.test=PostgresIntegrationIT,PostgresUpgradeIT' verify
+# 3 domain tests + 8 fresh-PG + 2 upgrade-PG ITs passed (PG 18.4)
 mvn -q -DskipTests package           # target/mantis-backend-1.0.0.jar
 
-cd ..\frontend
-npm test                             # 78 Node logic tests
-npm run build                        # Angular production build
-npx playwright test --project=chromium   # requires running backend + seeded DB; 40 passed, 5 skipped
+cd frontend
+npm test                             # 78 Node logic tests (Phase 12 run; not rerun for Step 3)
+npm run build                        # Angular production build (Phase 12 run)
+npx playwright test --project=chromium   # Phase 12 run: 40 passed, 5 skipped; not rerun for Step 3
 ```
-Not run locally in Phase 12:
+Not run locally in this review:
+- Full V4 upgrade against the real local `mantis` database or live prod-profile startup on V4 (only disposable PostgreSQL IT databases were migrated/validated).
 - `tools/tests/test_importer.py` / `test_importer_mysql.py` — Python importer tests (need `pgserver`, `psycopg2`, `pymysql`, and local `mysqld` for MySQL; see `tools/IMPORT.md`; CI runs the PostgreSQL-source test).
-- Docker builds/compose/nginx runtime; GitHub Actions workflows; final Firefox/WebKit Playwright run; PostgreSQL 16/JDK 17/Node 20 exact runtimes.
+- Docker builds/compose/nginx runtime; GitHub Actions workflows; final Firefox/WebKit Playwright run; PostgreSQL 16/JDK 17/Node 20 exact runtimes (Phase 12 local checks used PostgreSQL 18.4/Java 21/Node 22).
 
 ### Important startup/environment facts
 - `application.yml` defaults: `JPA_DDL_AUTO:update`, Flyway enabled (`baseline-on-migrate=true`, `baseline-version=0`), `SEED_SAMPLE_DATA:true`, mail health disabled (`MAIL_HEALTH_ENABLED:false`). Logging pattern includes correlation id `[corr=...]`.
@@ -136,7 +141,7 @@ flowchart LR
     FILT["ApiRequestFilter<br/>rate limit/logging for /api/rest,/api/soap"]
     WEB["@RestController web/api/soap<br/>DTO validation"]
     SVC["Service layer<br/>IssueService, AccessService,<br/>EntitlementService, etc."]
-    REPO["Spring Data JPA repositories<br/>(31 interfaces)"]
+    REPO["Spring Data JPA repositories<br/>(33 interfaces)"]
     MAIL["NotificationService +<br/>MailDispatcher async after commit"]
     OBS["Actuator health/info/metrics<br/>OpenAPI /v3/api-docs"]
     CORR --> SEC --> FILT --> WEB --> SVC --> REPO
@@ -144,7 +149,7 @@ flowchart LR
   end
 
   subgraph DB["PostgreSQL 16"]
-    PG[("32 application tables + join tables<br/>Flyway V1/V2/V3 + beforeMigrate<br/>dev: Hibernate update; prod: validate")]
+    PG[("34 application tables + join tables<br/>Flyway V1/V2/V3/V4 + beforeMigrate<br/>dev: Hibernate update; prod: validate")]
   end
 
   API --> PROXY --> CORR
@@ -152,9 +157,9 @@ flowchart LR
 ```
 
 **Backend package map (`backend/src/main/java/com/mantis/`):**
-- `domain/` — 31 JPA entities/tables plus enum/constant helpers (`Lookups`, `Edition`, `Feature`, `StatusCategory`, `SprintStatus`, `AgileEventType`)
-- `repo/` — 31 Spring Data JPA repository interfaces
-- `service/` — business logic: `AccessService`, `IssueService`, `IssueExtrasService`, `BulkService`, `ProjectBulkService`, `CustomFieldService`, `CustomFieldRuleService`, `FilterService`, `HistoryService`, `IssueAuditService`, `AgileService`, `BacklogService`, `SprintService`, `BoardService`, `BoardConfigService`, `AgileEventService`, `AgileTimelineService`, `AgileReportService`, `ProjectConfigService`, `BugAgingService`, `DashboardService`, `ExcelImportExportService`, `ExcelWorkbookService`, `ExportService`, `NotificationService`, `MailDispatcher`, `ApiTokenService`, `EntitlementService`, `SummaryService`, `MyViewService`, `ReleaseNotesService`, `StatusCategoryService`, plus DTO mapper/helpers
+- `domain/` — 33 JPA entities/tables plus enum/constant helpers (`Lookups`, `Edition`, `Feature`, `StatusCategory`, `SprintStatus`, `AgileEventType`, `OrganizationRole`)
+- `repo/` — 33 Spring Data JPA repository interfaces
+- `service/` — business logic: `AccessService`, `IssueService`, `IssueExtrasService`, `BulkService`, `ProjectBulkService`, `CustomFieldService`, `CustomFieldRuleService`, `FilterService`, `HistoryService`, `IssueAuditService`, `AgileService`, `BacklogService`, `SprintService`, `BoardService`, `BoardConfigService`, `AgileEventService`, `AgileTimelineService`, `AgileReportService`, `ProjectConfigService`, `BugAgingService`, `DashboardService`, `ExcelImportExportService`, `ExcelWorkbookService`, `ExportService`, `NotificationService`, `MailDispatcher`, `ApiTokenService`, `EntitlementService`, `SummaryService`, `MyViewService`, `ReleaseNotesService`, `StatusCategoryService`, `OrganizationService`, plus DTO mapper/helpers
 - `web/` — web REST controllers under `/api` (issues, projects, users, auth, config, meta, tags, news, custom fields/rules, saved filters, reports, overview, time tracking, sprints/backlog/boards, agile, agile reports, dashboards, import/export, project config, audit, tokens)
 - `api/rest/` — Mantis-compatible REST controllers + DTOs/mapper/error handler
 - `api/soap/` — SOAP controller, auth, mapper, XML/fault helpers
@@ -185,7 +190,8 @@ See [ARCHITECTURE.md](docs/ai/ARCHITECTURE.md), [FRONTEND.md](docs/ai/FRONTEND.m
 - **Sprints:** project must be Scrum methodology + entitlement; lifecycle `FUTURE → ACTIVE → COMPLETED`; only one active sprint per project; completed sprint historical state is preserved via append-only Agile event ledger; backlog ordering handled separately.
 - **Dashboards/configs/filters:** private by default; dashboard sharing/defaults/templates and project-scoped config sections are validated; all issue queries run through the visibility specification (`FilterService`/`IssueService`). Public saved-filter sharing must be enabled by project config (`filter.allowPublicSharing`).
 - **History/audit:** every single-issue edit records history; Phase 10 Agile event ledger is append-only and unique by `(source, source_id)` to prevent duplicates; Phase 11 audit timestamp/user columns are populated from real events and backfilled only from existing history via idempotent `AuditBackfillRunner`.
-- **Schema/data safety:** Flyway `V1`/`V2` checksums and history rows must remain intact; `V3` is additive only (`IF NOT EXISTS`, guarded FK constraints); never drop tables/columns or fabricate historical data during migrations/upgrades.
+- **Organization foundation (Phase 13 Step 2):** `Organization` (slug unique) and `OrganizationMember` (`role` OWNER/ADMIN/MEMBER scoped per organization, unique `(organization_id, user_id)`, active flag) are separate from project roles and global `User.platformAdmin`; legacy `access_level >= 90` never implies platform admin. Tenant root rows (`Project`, `Tag`, `CustomField`, `News`, `SavedFilter`, `ApiToken`) require an organization FK; `AgileIssueEvent.organization_id` is a plain indexed snapshot id (no FK) to preserve append-only evidence. Project/Tag/CustomField names are unique per `(organization_id, name)`, not globally. V4 backfills the deterministic `default` org, default-org memberships (`access_level >= 90` → OWNER, else MEMBER), org ownership, and marks only built-in `administrator` as platform admin when no platform admin exists. Multiple active OWNERs are allowed, but a PostgreSQL trigger blocks removing/deactivating/moving/demoting the last active OWNER. `OrganizationService.organizationForUser` remains a compatibility data-assignment fallback; it is not used as request tenant authorization or context.
+- **Schema/data safety:** Flyway `V1`/`V2`/`V3` checksums and history rows must remain intact; `V4` is additive only (guarded tables/columns/constraints/indexes/trigger) and never edits applied migrations. V4 drops legacy single-column global `name` unique constraints/indexes on project/tag/custom-field while backfilling before enforcing NOT NULL; never drop tables/columns or fabricate historical data during migrations/upgrades. V4 was verified on disposable PostgreSQL 18.4 databases only — not yet applied to the real `mantis` database.
 
 ---
 
@@ -195,7 +201,7 @@ See [ARCHITECTURE.md](docs/ai/ARCHITECTURE.md), [FRONTEND.md](docs/ai/FRONTEND.m
 - **Feature inventory with evidence/status:** [FEATURES.md](docs/ai/FEATURES.md)
 - **Web REST, Mantis REST/SOAP, tokens, endpoint tables, config switches:** [API.md](docs/ai/API.md)
 - **Frontend routes, components, services, guards, Playwright, logic tests:** [FRONTEND.md](docs/ai/FRONTEND.md)
-- **Schema, tables, ERD, Flyway V1–V3, migrations, seed/import:** [DATABASE.md](docs/ai/DATABASE.md)
+- **Schema, tables, ERD, Flyway V1–V4, migrations, seed/import:** [DATABASE.md](docs/ai/DATABASE.md)
 - **Testing evidence, exact counts/commands, verified vs not verified:** [TESTING.md](docs/ai/TESTING.md)
 - **Overall status, doc state, gaps, unresolved questions, inspected areas:** [STATUS.md](docs/ai/STATUS.md)
 
@@ -222,8 +228,13 @@ Use only these labels, assigned based on evidence:
 
 Final-report mapping: `IMPLEMENTED_AND_TESTED` → **tested-verified** (with environment caveat); `IMPLEMENTED_BUT_NOT_FULLY_VERIFIED`/`IMPLEMENTED` → **implemented-not-fully-verified**; `PARTIALLY_IMPLEMENTED`/`NOT_IMPLEMENTED` → **not implemented (full scope)**; environment blockers → **blocked locally**.
 
-**Phase 12 snapshot (details/evidence in [TESTING.md](docs/ai/TESTING.md) and [STATUS.md](docs/ai/STATUS.md)):**
-- **Implemented + tested (executed evidence):** Phase 1–11 backend features remain covered by the 165-test H2 suite (auth/tokens/throttle, access/visibility, issues/notes/attachments/tags/relationships/monitors/history, project hierarchy/methodology/entitlements, saved filters/advanced query, custom field rules, Agile hierarchy/backlog/sprints/boards/reports, project configuration/bug aging/audit, dashboards, XLSX import/export, overview/release notes/summary reports, API compatibility core operations). New Phase 12: production profile fail-fast startup validation; complete additive Flyway V3 baseline tested fresh and upgrade on real PostgreSQL 18.4 (6 ITs); cloned pre-Phase-12 DB upgrade preserving all data; Actuator health/info/metrics auth boundary + OpenAPI 3.0.1 (148 paths) + correlation header; backup/restore with checksum and attachment bytes; frontend 78 logic tests/build; Playwright Chromium 40 passed/5 skipped (auth, responsive, users, projects/health/OpenAPI smoke).
+**Phase 13 Step 5 snapshot (details/evidence in [TESTING.md](docs/ai/TESTING.md) and [STATUS.md](docs/ai/STATUS.md)); Phase 12 snapshot retained below:**
+- **Implemented, partially verified (Step 5):** Step 4 service ownership validation remains in selected Agile, dashboard, Excel import/export, bulk project setup/category/member, and notification paths. Step 5 adds organization/member APIs, OWNER/ADMIN hierarchy and last-owner protection, platform organization metadata endpoints, REST organization selection through JWT switching, and SOAP `X-Organization-Id` validation. Focused management suite passed 4/4; clean H2 regression passed 184/184 across 27 classes. No PostgreSQL, frontend or Playwright run for Step 5. Broad per-module isolation tests remain incomplete; do not claim complete tenant isolation.
+- **Step 3 foundation:** central authenticated tenant identity; JWT organization claim validation and switch endpoint; organization-scoped API tokens; tenant-aware AccessService and selected project/issue paths; previously verified with 11 focused tests and full H2 suite 179/179. Step 2 PostgreSQL fresh/upgrade evidence remains historical.
+- **Implemented + tested (Step 3 executed evidence, 2026-12-25):** central authenticated tenant identity; JWT organization claim validation and switch endpoint; organization-scoped API tokens; tenant-aware AccessService and selected project/issue paths; 11 focused tenant tests and full H2 suite 179/179 across 26 classes. Step 2 PostgreSQL 18.4 fresh/upgrade evidence remains historical; PostgreSQL was not rerun for Step 3. **Not complete:** full tenant isolation across remaining modules, organization management UI/APIs, REST/SOAP multi-org switching, and live/prod V4 migration.
+
+**Phase 12 snapshot (historical; details/evidence in [TESTING.md](docs/ai/TESTING.md) and [STATUS.md](docs/ai/STATUS.md)):**
+- **Implemented + tested (executed evidence at Phase 12):** Phase 1–11 backend features; Phase 12 production profile fail-fast startup validation; complete additive Flyway V3 baseline tested fresh and upgrade on real PostgreSQL 18.4; cloned pre-Phase-12 DB upgrade preserving data; Actuator health/info/metrics auth boundary + OpenAPI + correlation header; backup/restore; frontend 78 logic tests/build; Playwright Chromium 40 passed/5 skipped. These are historical Phase 12 checks, not rerun for Step 3.
 - **Implemented but not fully verified locally:** full Docker Compose stack/Dockerfiles/nginx proxy runtime (Docker absent locally); GitHub Actions CI and release workflows (not executed on GitHub); importer Python tests (missing local deps; MySQL needs server); generic 500/413 live response assertions; SMTP delivery; broader UI E2E/accessibility; bulk/move/copy/time-tracking/notifications/API logging/CSV+SpreadsheetML exports lack dedicated tests.
 - **Not implemented / partial:** full MantisBT parity (LDAP, plugin system, RSS, wiki, localization, full REST/SOAP, sponsorship), generic `AUTOMATION` engine beyond entitlement flag, JWT refresh/revocation, shared rate-limiter/throttle store, Prometheus registry/structured JSON logging, built-in backup scheduler, Angular TestBed component specs.
 - **Constraints/caveats:** local PostgreSQL 18.4 vs compose/CI target 16; local Java 21 vs target 17; final Playwright run Chromium only (Firefox/WebKit not rerun after final fix); in-memory login throttle and API rate limit are per-instance.
@@ -250,6 +261,8 @@ When code changes in the future:
 ## 9. Known Gaps / Unresolved Items (Summary)
 
 Full details and open questions are in [STATUS.md](docs/ai/STATUS.md). The most important:
+- **Phase 13 is not complete:** Steps 2–5 provide the organization schema, central tenant/security foundation, selected module checks, and organization/member/platform APIs plus client selection. Full tenant-scoped authorization across all modules and Angular organization UI remain unimplemented. Do not claim full SaaS tenant isolation.
+- **V4 not yet applied outside disposable IT DBs:** only disposable local PostgreSQL 18.4 databases were migrated/validated; the real local `mantis` database and live prod-profile startup were not migrated with V4. PostgreSQL 16/CI upgrade execution remains pending. Local V4 upgrade fixture emitted a non-failing legacy `view_state` null warning from `AuditBackfillRunner`.
 - **Docker runtime not executed locally:** Dockerfiles, compose full stack, nginx proxy and CI docker job exist but Docker CLI/engine was unavailable; treat as `IMPLEMENTED_BUT_NOT_FULLY_VERIFIED` until CI or a Docker host smoke passes.
 - **CI/release workflows not executed:** `.github/workflows/ci.yml` (backend real-PG ITs, frontend tests/build, Playwright Chromium E2E, importer PG test, Docker build+compose smoke) and `.github/workflows/release.yml` (GHCR images + GitHub release) were written/updated but never run on GitHub. Branch pushes now trigger `main`, `phase-2`, `phase-*`, `feature/**`, plus all pull requests and manual dispatch.
 - **Environment/version gaps:** verified locally on PostgreSQL 18.4 / Java 21 / Node 22; CI targets PostgreSQL 16 / JDK 17 / Node 20. PostgreSQL upgrade path beyond the tested fixtures (fresh, legacy Phase 11 fixture, cloned local Phase 11 DB) is not exhaustive.
@@ -263,11 +276,8 @@ Full details and open questions are in [STATUS.md](docs/ai/STATUS.md). The most 
 
 ## 10. Inspected Areas (Evidence Basis)
 
-Reviewed across the documentation and Phase 12 implementation (base revision `ecc0638` + working tree):
-- Repository root, git status/log/branch, existing docs (`README.md`, `docs/PHASE3_PLAN.md`, `docs/API_COMPATIBILITY.md`, `docs/api-compatibility-analysis.md`, `tools/IMPORT.md`), bulk templates, Postman collection.
-- Backend: all Java source paths; full reads of core security/config/controllers/services as listed in [STATUS.md](docs/ai/STATUS.md); `pom.xml`; `application.yml`, new `application-prod.yml`, test `application-test.yml`; Flyway `beforeMigrate.sql`, `V1`, `V2`, new `V3__phase12_complete_schema_baseline.sql`; resources WSDL; existing tests plus new `StartupSecurityValidatorTest`, `CorrelationIdFilterTest`, `PostgresIntegrationIT`, `PostgresUpgradeIT`, `PostgresTestSupport`, `legacy-phase11-schema.sql`. Executed `mvn -B -ntp test`, `-Ppostgres-it verify`, packaging, live prod-profile startup/restart, cloned-DB upgrade, and backup/restore against local PostgreSQL 18.4.
-- Frontend: `package.json`, `angular.json`, `proxy.conf.json`, `Dockerfile`, `nginx.conf`, `playwright.config.ts`, `app.routes.ts`, `app.config.ts`, `auth.service.ts`, `api.service.ts`, models/core/services/component/logic file inventory, Playwright specs (`auth`, `responsive`, `users`, new `smoke`; removed demo `example.spec.ts`); executed `npm test`, `npm run build`, and `npx playwright test --project=chromium` against the packaged backend + PostgreSQL 18.4.
-- Build/deploy: `.github/workflows/ci.yml`, new `.github/workflows/release.yml`, `docker-compose.yml`, `.env.example`, backend/frontend Dockerfiles/nginx, `scripts/backup-postgres.sh`, `scripts/restore-postgres.sh`.
-- Tools: `tools/IMPORT.md`, `tools/import_mantis.py`, `tools/tests/*` (inspected context; not executed locally).
+Reviewed across the documentation and Phase 13 Steps 2–5 implementation (starting HEAD `8a7a6a1` + working tree):
+- Repository security/auth/access, organization/JWT/API-token and selected tenant-scoped controller/service paths; new organization/member/platform controllers and SOAP selection; `OrganizationManagementIntegrationTest` (4/4). Executed full H2 suite (184/184 across 27 classes). Step 2's PostgreSQL 18.4 ITs (10/10) are historical; no PostgreSQL Step 3–5 verification.
+- Phase 12 evidence basis (historical): backend config/security/test files, V3 baseline, live prod-profile startup/restart, cloned-DB upgrade, backup/restore, frontend tests/build, Playwright Chromium suite, CI/release workflows, Docker/compose/nginx files, backup/restore scripts, importer tooling.
 
-**Confirmation:** all Phase 12 changes (application config/code/tests/scripts/workflows/docs) are left **uncommitted** for user review; no commit was created. Pre-existing untracked backup files `frontend/package-lock.json.backup` and `frontend/package.json.backup` remain untouched.
+**Confirmation:** all Phase 13 Step 2–5 changes are left **uncommitted** for user review; no commit was created. Pre-existing untracked backup files `frontend/package-lock.json.backup` and `frontend/package.json.backup` remain untouched.

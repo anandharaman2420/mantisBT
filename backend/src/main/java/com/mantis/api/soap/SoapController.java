@@ -3,6 +3,7 @@ package com.mantis.api.soap;
 import com.mantis.domain.Issue;
 import com.mantis.domain.Lookups;
 import com.mantis.domain.Project;
+import com.mantis.domain.OrganizationMember;
 import com.mantis.domain.User;
 import com.mantis.dto.Dtos.IssueForm;
 import com.mantis.dto.Dtos.IssueView;
@@ -13,6 +14,9 @@ import com.mantis.repo.ProjectRepository;
 import com.mantis.service.AccessService;
 import com.mantis.service.IssueExtrasService;
 import com.mantis.service.IssueService;
+import com.mantis.service.OrganizationService;
+import com.mantis.security.TenantContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -55,22 +59,28 @@ public class SoapController {
     private final IssueExtrasService extras;
     private final AccessService access;
     private final ProjectRepository projects;
+    private final OrganizationService organizations;
+    private final TenantContext tenant;
 
     public SoapController(SoapAuthService auth, IssueService issues, IssueExtrasService extras,
-                          AccessService access, ProjectRepository projects) {
+                          AccessService access, ProjectRepository projects, OrganizationService organizations,
+                          TenantContext tenant) {
         this.auth = auth; this.issues = issues; this.extras = extras; this.access = access; this.projects = projects;
+        this.organizations = organizations; this.tenant = tenant;
     }
 
     // ================================================================== transport
 
     @PostMapping(produces = MediaType.TEXT_XML_VALUE)
-    public ResponseEntity<String> handle(@RequestBody(required = false) String body) {
+    public ResponseEntity<String> handle(@RequestBody(required = false) String body,
+                                         @RequestHeader(value = "X-Organization-Id", required = false)
+                                         String organizationHeader) {
         try {
             if (body == null || body.isBlank()) throw new SoapFault("Client", "Empty SOAP request");
             Document doc = SoapXml.parse(body);
             Element op = SoapXml.operation(doc);
             String name = SoapXml.localName(op);
-            String payload = dispatch(name, op);
+            String payload = dispatch(name, op, organizationHeader);
             return envelope(name + "Response", payload);
         } catch (SoapFault f) {
             return fault(f.getCode(), f.getMessage());
@@ -79,6 +89,8 @@ public class SoapController {
         } catch (Exception e) {
             log.error("Unexpected error in MantisConnect SOAP API", e);
             return fault("Server", "Internal server error");
+        } finally {
+            SecurityContextHolder.clearContext();
         }
     }
 
@@ -97,10 +109,23 @@ public class SoapController {
 
     // ================================================================== dispatch
 
-    private String dispatch(String name, Element op) {
+    private String dispatch(String name, Element op, String organizationHeader) {
         if ("mc_version".equals(name)) return "<return>1.0.0-mantis-java</return>";
 
         User me = auth.authenticate(SoapXml.trimmed(op, "username"), SoapXml.trimmed(op, "password"));
+        OrganizationMember membership;
+        if (organizationHeader == null || organizationHeader.isBlank()) {
+            membership = organizations.singleActiveMembership(me.getId())
+                    .orElseThrow(() -> new SoapFault("Client", "Active organization context is required"));
+        } else {
+            long organizationId;
+            try { organizationId = Long.parseLong(organizationHeader.trim()); }
+            catch (NumberFormatException e) { throw new SoapFault("Client", "Invalid organization context"); }
+            if (organizationId <= 0) throw new SoapFault("Client", "Invalid organization context");
+            membership = organizations.activeMembership(organizationId, me.getId())
+                    .orElseThrow(() -> new SoapFault("Client", "Active organization context is required"));
+        }
+        tenant.establishSoapIdentity(me, membership);
 
         return switch (name) {
             case "mc_login" -> "<return>" + userData(me) + "</return>";
@@ -121,7 +146,7 @@ public class SoapController {
     private String projectList(User me) {
         Map<Long, Integer> levels = access.levels(me);
         StringBuilder b = new StringBuilder();
-        for (Project p : projects.findAllByOrderByName()) {
+        for (Project p : projects.findByOrganizationIdOrderByName(tenant.requireTenant().organizationId())) {
             if (!levels.containsKey(p.getId())) continue;
             b.append("<item>");
             b.append("<id>").append(p.getId()).append("</id>");
